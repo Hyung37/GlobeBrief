@@ -1,0 +1,516 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { AnalyzeResponse, type EntityType, type Lang } from "../contracts/ai";
+import type {
+  ArticleCard,
+  ArticleDetail,
+  Country,
+  Entity,
+  FeedItem,
+  Instrument,
+  Interest,
+  MatchedInterest,
+  NotificationItem,
+  Preferences,
+  RelationView,
+} from "../contracts/domain";
+import { MAX_INTERESTS_PER_USER } from "../contracts/domain";
+import { normalizeAlias } from "../pipeline/aliases";
+import { decodeCursor, encodeCursor } from "./cursor";
+import type { HistoryRange, PersonalRepository, PublicRepository } from "./types";
+import { analysisView } from "./views";
+
+/**
+ * Live implementation over Supabase. Untested against a real project until T03/T04 smoke
+ * tests run (see docs/STATUS.md). All reads go through RLS with the caller's session.
+ */
+
+interface EntityRow {
+  id: string;
+  type: EntityType;
+  name_ko: string;
+  name_en: string;
+  country_code: string | null;
+  followable: boolean;
+  entity_aliases?: { alias: string }[];
+}
+interface ArticleRow {
+  id: string;
+  canonical_url: string;
+  source: string;
+  source_country: string | null;
+  original_language: Lang;
+  category: ArticleCard["category"];
+  title: string;
+  published_at: string | null;
+  first_seen_at: string;
+  analysis_basis: ArticleCard["analysis_basis"];
+  analysis_status: ArticleCard["analysis_status"];
+  text?: string | null;
+  image_url: string | null;
+  latest_analysis_id: string | null;
+  article_countries?: { country_code: string; role: ArticleCard["countries"][number]["role"] }[];
+  article_localizations?: { language: Lang; translated_title: string; analysis_id: string; summary_json: { key_points?: string[] } }[];
+}
+interface InstrumentRow {
+  id: string;
+  entity_id: string | null;
+  country_code: string;
+  exchange: string;
+  exchange_timezone: string;
+  symbol: string;
+  provider: string;
+  name_ko: string;
+  name_en: string;
+  note_ko: string | null;
+  note_en: string | null;
+  currency: string;
+  instrument_type: Instrument["instrument_type"];
+  price_basis: Instrument["price_basis"];
+  supported: boolean;
+}
+
+const ARTICLE_COLS =
+  "id,canonical_url,source,source_country,original_language,category,title,published_at,first_seen_at,analysis_basis,analysis_status,image_url,latest_analysis_id,article_countries(country_code,role),article_localizations(language,translated_title,analysis_id,summary_json)";
+
+function toEntity(r: EntityRow): Entity {
+  return {
+    id: r.id,
+    type: r.type,
+    name: { ko: r.name_ko, en: r.name_en },
+    country_code: r.country_code,
+    aliases: (r.entity_aliases ?? []).map((a) => a.alias),
+    followable: r.followable,
+  };
+}
+
+function toCard(r: ArticleRow, links: ArticleCard["links"] = []): ArticleCard {
+  const translated: ArticleCard["translated_title"] = {};
+  const summary: ArticleCard["summary"] = {};
+  for (const l of r.article_localizations ?? []) {
+    if (l.analysis_id !== r.latest_analysis_id) continue;
+    translated[l.language] = l.translated_title;
+    const first = l.summary_json?.key_points?.[0];
+    if (first) summary[l.language] = first;
+  }
+  return {
+    id: r.id,
+    url: r.canonical_url,
+    source: r.source,
+    source_country: r.source_country,
+    original_language: r.original_language,
+    category: r.category,
+    title: r.title,
+    translated_title: translated,
+    summary,
+    links,
+    image_url: r.image_url,
+    published_at: r.published_at,
+    first_seen_at: r.first_seen_at,
+    analysis_basis: r.analysis_basis,
+    analysis_status: r.analysis_status,
+    countries: (r.article_countries ?? []).map((c) => ({ code: c.country_code, role: c.role })),
+    is_synthetic: false,
+  };
+}
+
+function toInstrument(r: InstrumentRow, latest: Instrument["latest"]): Instrument {
+  return {
+    id: r.id,
+    entity_id: r.entity_id,
+    country_code: r.country_code,
+    exchange: r.exchange,
+    symbol: r.symbol,
+    name: { ko: r.name_ko, en: r.name_en },
+    note: r.note_ko && r.note_en ? { ko: r.note_ko, en: r.note_en } : null,
+    currency: r.currency,
+    instrument_type: r.instrument_type,
+    exchange_timezone: r.exchange_timezone,
+    price_basis: r.price_basis,
+    provider: r.provider,
+    supported: r.supported,
+    is_synthetic: false,
+    latest,
+  };
+}
+
+function must<T>(res: { data: T | null; error: { message: string } | null }): T {
+  if (res.error) throw new Error(`DB_ERROR: ${res.error.message}`);
+  return res.data as T;
+}
+
+const RANGE_DAYS: Record<HistoryRange, number> = { "1m": 31, "3m": 92, "1y": 366 };
+
+async function entityMap(sb: SupabaseClient, ids: string[]): Promise<Map<string, Entity>> {
+  if (ids.length === 0) return new Map();
+  const rows = must<EntityRow[]>(
+    await sb.from("entities").select("id,type,name_ko,name_en,country_code,followable,entity_aliases(alias)").in("id", ids),
+  );
+  return new Map(rows.map((r) => [r.id, toEntity(r)]));
+}
+
+/** Cards with their validated direct/indirect links (one extra query per page). */
+async function toCards(sb: SupabaseClient, rows: ArticleRow[]): Promise<ArticleCard[]> {
+  const analysisIds = rows.map((r) => r.latest_analysis_id).filter((x): x is string => !!x);
+  const byAnalysis = new Map<string, ArticleCard["links"]>();
+  if (analysisIds.length) {
+    const matches = must<{ analysis_id: string; relation_type: "direct" | "indirect"; relevance: string; entities: EntityRow }[]>(
+      (await sb
+        .from("article_matches")
+        .select("analysis_id,relation_type,relevance,entities(id,type,name_ko,name_en,country_code,followable)")
+        .in("analysis_id", analysisIds)
+        .in("relation_type", ["direct", "indirect"])
+        .in("relevance", ["high", "medium"])
+        .order("relevance")) as never,
+    );
+    for (const m of matches) {
+      const list = byAnalysis.get(m.analysis_id) ?? [];
+      list.push({ entity: toEntity(m.entities), type: m.relation_type });
+      byAnalysis.set(m.analysis_id, list);
+    }
+  }
+  return rows.map((r) => toCard(r, r.latest_analysis_id ? byAnalysis.get(r.latest_analysis_id) : []));
+}
+
+async function cardsByIds(sb: SupabaseClient, ids: string[]): Promise<Map<string, ArticleCard>> {
+  if (ids.length === 0) return new Map();
+  const rows = must<ArticleRow[]>(await sb.from("articles").select(ARTICLE_COLS).in("id", ids));
+  return new Map((await toCards(sb, rows)).map((c) => [c.id, c]));
+}
+
+export function supabasePublicRepository(sb: SupabaseClient): PublicRepository {
+  return {
+    async listCountries(q) {
+      const rows = must<{ code: string; name_ko: string; name_en: string; centroid_lat: number; centroid_lng: number; news_supported: boolean }[]>(
+        await sb.from("countries").select("*").order("name_en"),
+      );
+      const markets = new Set(
+        must<{ country_code: string }[]>(await sb.from("instruments").select("country_code").eq("supported", true)).map((r) => r.country_code),
+      );
+      const s = (q ?? "").trim().toLowerCase();
+      return rows
+        .filter((r) => !s || r.code.toLowerCase() === s || r.name_ko.includes(q!.trim()) || r.name_en.toLowerCase().includes(s))
+        .map<Country>((r) => ({
+          code: r.code,
+          name_ko: r.name_ko,
+          name_en: r.name_en,
+          centroid: [r.centroid_lat, r.centroid_lng],
+          news_supported: r.news_supported,
+          market_supported: markets.has(r.code),
+        }));
+    },
+
+    async listNews({ country, category, cursor, limit }) {
+      const after = decodeCursor(cursor);
+      // Sort key: first_seen_at (always present). published_at may be null and is shown separately.
+      let q = sb
+        .from("articles")
+        .select(country ? `${ARTICLE_COLS},filter:article_countries!inner(country_code,role)` : ARTICLE_COLS)
+        .order("first_seen_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(limit + 1);
+      if (country) q = q.eq("filter.country_code", country).neq("filter.role", "background");
+      if (category) q = q.eq("category", category);
+      if (after) q = q.or(`first_seen_at.lt.${after.t},and(first_seen_at.eq.${after.t},id.lt.${after.id})`);
+      const rows = must<ArticleRow[]>((await q) as never);
+      const items = await toCards(sb, rows.slice(0, limit));
+      const last = items[items.length - 1];
+      return { items, next_cursor: rows.length > limit && last ? encodeCursor({ t: last.first_seen_at, id: last.id }) : null };
+    },
+
+    async getArticle(id) {
+      const row = must<ArticleRow | null>(
+        await sb.from("articles").select(`${ARTICLE_COLS},text`).eq("id", id).maybeSingle(),
+      );
+      if (!row) return null;
+      const [card] = await toCards(sb, [row]);
+      let analysis: ArticleDetail["analysis"] = null;
+      let instrument_ids: string[] = [];
+      if (row.latest_analysis_id) {
+        const run = must<{ id: string; created_at: string; result_json: unknown } | null>(
+          await sb.from("analysis_runs").select("id,created_at,result_json").eq("id", row.latest_analysis_id).maybeSingle(),
+        );
+        const parsed = run ? AnalyzeResponse.safeParse(run.result_json) : null;
+        if (run && parsed?.success) {
+          const r = parsed.data;
+          const ents = await entityMap(sb, [...new Set([...r.matches.map((m) => m.target_entity_id), ...r.entities.map((e) => e.entity_id)])]);
+          const relIds = [...new Set(r.matches.flatMap((m) => m.relation_ids))];
+          const rels = relIds.length
+            ? must<{ id: string; relation_type: string; from_entity_id: string; to_entity_id: string; evidence_text: string; evidence_url: string | null; verified_at: string | null }[]>(
+                await sb.from("entity_relations").select("*").in("id", relIds),
+              )
+            : [];
+          const relEnts = await entityMap(sb, rels.flatMap((x) => [x.from_entity_id, x.to_entity_id]));
+          const relMap = new Map<string, RelationView>(
+            rels.map((x) => [
+              x.id,
+              {
+                id: x.id,
+                relation_type: x.relation_type,
+                from: relEnts.get(x.from_entity_id)?.name ?? { ko: x.from_entity_id, en: x.from_entity_id },
+                to: relEnts.get(x.to_entity_id)?.name ?? { ko: x.to_entity_id, en: x.to_entity_id },
+                evidence_text: x.evidence_text,
+                evidence_url: x.evidence_url,
+                verified_at: x.verified_at,
+                synthetic: false,
+              },
+            ]),
+          );
+          analysis = analysisView(run.id, run.created_at, r, (eid) => ents.get(eid), (rid) => relMap.get(rid));
+          const linked = analysis.matches.filter((m) => m.type === "direct" || m.type === "indirect").map((m) => m.entity.id);
+          if (linked.length) {
+            instrument_ids = must<{ id: string }[]>(
+              await sb.from("instruments").select("id").in("entity_id", linked).eq("supported", true),
+            ).map((x) => x.id);
+          }
+        }
+      }
+      return { ...card, text: row.text ?? null, analysis, instrument_ids };
+    },
+
+    async searchEntities(q, type) {
+      let query = sb
+        .from("entities")
+        .select("id,type,name_ko,name_en,country_code,followable,entity_aliases(alias,normalized_alias)")
+        .eq("active", true)
+        .eq("followable", true)
+        .limit(50);
+      if (type) query = query.eq("type", type);
+      const rows = must<EntityRow[]>((await query) as never);
+      const s = normalizeAlias(q);
+      return rows
+        .map(toEntity)
+        .filter((e) => !s || [e.name.ko, e.name.en, ...e.aliases].some((n) => normalizeAlias(n).includes(s)));
+    },
+
+    async listMarkets(country) {
+      const rows = must<InstrumentRow[]>(await sb.from("instruments").select("*").eq("country_code", country).eq("supported", true));
+      return Promise.all(
+        rows.map(async (r) => {
+          const bar = must<{ trading_date: string; close: number; fetched_at: string } | null>(
+            await sb
+              .from("market_bars")
+              .select("trading_date,close,fetched_at")
+              .eq("instrument_id", r.id)
+              .eq("price_basis", r.price_basis)
+              .order("trading_date", { ascending: false })
+              .limit(1)
+              .maybeSingle(),
+          );
+          return toInstrument(r, bar ? { ...bar, close: Number(bar.close) } : null);
+        }),
+      );
+    },
+
+    async getHistory(id, range) {
+      const r = must<InstrumentRow | null>(await sb.from("instruments").select("*").eq("id", id).maybeSingle());
+      if (!r) return null;
+      const since = new Date(Date.now() - RANGE_DAYS[range] * 86_400_000).toISOString().slice(0, 10);
+      const bars = must<{ trading_date: string; close: number; fetched_at: string }[]>(
+        await sb
+          .from("market_bars")
+          .select("trading_date,close,fetched_at")
+          .eq("instrument_id", id)
+          .eq("price_basis", r.price_basis)
+          .gte("trading_date", since)
+          .order("trading_date"),
+      );
+      const last = bars[bars.length - 1];
+      return {
+        instrument: toInstrument(r, last ? { ...last, close: Number(last.close) } : null),
+        bars: bars.map((b) => ({ trading_date: b.trading_date, close: Number(b.close) })),
+      };
+    },
+
+    async getStatus() {
+      const countries = must<{ code: string }[]>(await sb.from("countries").select("code").eq("news_supported", true));
+      const last = must<{ first_seen_at: string } | null>(
+        await sb.from("articles").select("first_seen_at").order("first_seen_at", { ascending: false }).limit(1).maybeSingle(),
+      );
+      const inst = await sb.from("instruments").select("id", { count: "exact", head: true }).eq("supported", true);
+      return {
+        mode: "live",
+        news_countries: countries.map((c) => c.code),
+        languages: ["ko", "en"],
+        last_ingested_at: last?.first_seen_at ?? null,
+        last_pipeline_status: null,
+        ai: "unknown",
+        market_instruments: inst.count ?? 0,
+      };
+    },
+  };
+}
+
+// ───────────────────────── Personal ─────────────────────────
+
+interface InterestRow {
+  id: string;
+  entity_id: string;
+  include_indirect: boolean;
+  high_importance_only: boolean;
+  notifications_enabled: boolean;
+  created_at: string;
+  entities: EntityRow;
+}
+const INTEREST_COLS =
+  "id,entity_id,include_indirect,high_importance_only,notifications_enabled,created_at,entities(id,type,name_ko,name_en,country_code,followable,entity_aliases(alias))";
+
+const toInterest = (r: InterestRow): Interest => ({
+  id: r.id,
+  entity: toEntity(r.entities),
+  include_indirect: r.include_indirect,
+  high_importance_only: r.high_importance_only,
+  notifications_enabled: r.notifications_enabled,
+  created_at: r.created_at,
+});
+
+/** `userId` must come from getSessionUserId(); RLS enforces the same boundary in the DB. */
+export function supabasePersonalRepository(sb: SupabaseClient, userId: string): PersonalRepository {
+  async function interests(): Promise<Interest[]> {
+    const rows = must<InterestRow[]>(
+      (await sb.from("interests").select(INTEREST_COLS).eq("user_id", userId).order("created_at")) as never,
+    );
+    return rows.map(toInterest);
+  }
+
+  async function matchesFor(analysisIds: string[]) {
+    if (!analysisIds.length) return [];
+    return must<{ analysis_id: string; target_entity_id: string; relation_type: MatchedInterest["type"]; relevance: MatchedInterest["relevance"]; explanation: MatchedInterest["explanation"] }[]>(
+      await sb.from("article_matches").select("analysis_id,target_entity_id,relation_type,relevance,explanation").in("analysis_id", analysisIds),
+    );
+  }
+
+  return {
+    listInterests: interests,
+
+    async createInterest(b) {
+      const ent = must<{ id: string } | null>(
+        await sb.from("entities").select("id").eq("id", b.entity_id).eq("active", true).eq("followable", true).maybeSingle(),
+      );
+      if (!ent) return { ok: false, code: "ENTITY_NOT_FOUND" };
+      const existing = must<InterestRow | null>(
+        (await sb.from("interests").select(INTEREST_COLS).eq("user_id", userId).eq("entity_id", b.entity_id).maybeSingle()) as never,
+      );
+      if (existing) return { ok: true, interest: toInterest(existing), created: false };
+      const count = (await sb.from("interests").select("id", { count: "exact", head: true }).eq("user_id", userId)).count ?? 0;
+      if (count >= MAX_INTERESTS_PER_USER) return { ok: false, code: "LIMIT_REACHED" };
+      const res = await sb.from("interests").insert({ user_id: userId, ...b }).select(INTEREST_COLS).single();
+      if (res.error?.message.includes("INTEREST_LIMIT_REACHED")) return { ok: false, code: "LIMIT_REACHED" };
+      return { ok: true, interest: toInterest(must(res as never)), created: true };
+    },
+
+    async updateInterest(id, patch) {
+      const res = await sb.from("interests").update(patch).eq("id", id).eq("user_id", userId).select(INTEREST_COLS).maybeSingle();
+      const row = must<InterestRow | null>(res as never);
+      return row ? toInterest(row) : null;
+    },
+
+    async deleteInterest(id) {
+      must(await sb.from("interests").delete().eq("id", id).eq("user_id", userId));
+    },
+
+    async listFeed({ entity_id, cursor, limit }) {
+      const after = decodeCursor(cursor);
+      const rows = must<{ id: string; article_id: string; matched_interest_ids: string[]; analysis_id: string; created_at: string }[]>(
+        await sb.rpc("my_feed", {
+          p_entity_id: entity_id ?? null,
+          p_before_t: after?.t ?? null,
+          p_before_id: after?.id ?? null,
+          p_limit: limit + 1,
+        }),
+      );
+      const page = rows.slice(0, limit);
+      const [cards, mine, matches] = await Promise.all([
+        cardsByIds(sb, page.map((r) => r.article_id)),
+        interests(),
+        matchesFor([...new Set(page.map((r) => r.analysis_id))]),
+      ]);
+      const byId = new Map(mine.map((i) => [i.id, i]));
+      const items: FeedItem[] = page.flatMap((r) => {
+        const article = cards.get(r.article_id);
+        if (!article) return [];
+        const matched = r.matched_interest_ids.flatMap<MatchedInterest>((iid) => {
+          const i = byId.get(iid);
+          const m = i && matches.find((x) => x.analysis_id === r.analysis_id && x.target_entity_id === i.entity.id);
+          return i && m ? [{ interest_id: iid, entity: i.entity, type: m.relation_type, relevance: m.relevance, explanation: m.explanation }] : [];
+        });
+        return [{ id: r.id, article, matched, created_at: r.created_at }];
+      });
+      const last = page[page.length - 1];
+      return { items, next_cursor: rows.length > limit && last ? encodeCursor({ t: last.created_at, id: last.id }) : null };
+    },
+
+    async listNotifications({ unread, cursor, limit }) {
+      const after = decodeCursor(cursor);
+      let q = sb
+        .from("notifications")
+        .select("id,event_key,article_id,matched_interest_ids,reason_snapshot,read_at,created_at")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(limit + 1);
+      if (unread) q = q.is("read_at", null);
+      if (after) q = q.or(`created_at.lt.${after.t},and(created_at.eq.${after.t},id.lt.${after.id})`);
+      const rows = must<{ id: string; event_key: string; article_id: string; matched_interest_ids: string[]; reason_snapshot: { ko: string; en: string; entities?: { interest_id: string; entity_id: string; type: MatchedInterest["type"] }[] }; read_at: string | null; created_at: string }[]>(
+        (await q) as never,
+      );
+      const unreadCount = (await sb.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", userId).is("read_at", null)).count ?? 0;
+      const page = rows.slice(0, limit);
+      const [cards, mine] = await Promise.all([cardsByIds(sb, page.map((r) => r.article_id)), interests()]);
+      const current = new Set(mine.map((i) => i.id));
+      const ents = await entityMap(sb, [...new Set(page.flatMap((r) => (r.reason_snapshot.entities ?? []).map((e) => e.entity_id)))]);
+      const items: NotificationItem[] = page.flatMap((r) => {
+        const article = cards.get(r.article_id);
+        if (!article) return [];
+        return [
+          {
+            id: r.id,
+            event_key: r.event_key,
+            article,
+            matched: (r.reason_snapshot.entities ?? []).flatMap((e) => {
+              const entity = ents.get(e.entity_id);
+              return entity ? [{ entity, type: e.type, removed: !current.has(e.interest_id) }] : [];
+            }),
+            reason: { ko: r.reason_snapshot.ko, en: r.reason_snapshot.en },
+            read_at: r.read_at,
+            created_at: r.created_at,
+          },
+        ];
+      });
+      const last = page[page.length - 1];
+      return {
+        items,
+        unread_count: unreadCount,
+        next_cursor: rows.length > limit && last ? encodeCursor({ t: last.created_at, id: last.id }) : null,
+      };
+    },
+
+    async markRead(id) {
+      // Idempotent: an already-read notification still counts as found.
+      const row = must<{ id: string } | null>(
+        await sb.from("notifications").select("id").eq("id", id).eq("user_id", userId).maybeSingle(),
+      );
+      if (!row) return false;
+      must(await sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", id).is("read_at", null));
+      return true;
+    },
+
+    async markAllRead() {
+      const res = await sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", userId).is("read_at", null).select("id");
+      return must<{ id: string }[]>(res).length;
+    },
+
+    async getPreferences() {
+      const row = must<Preferences | null>(
+        await sb.from("profiles").select("display_language,timezone").eq("user_id", userId).maybeSingle(),
+      );
+      return row ?? { display_language: "ko", timezone: "Asia/Seoul" };
+    },
+
+    async updatePreferences(p) {
+      return must<Preferences>(
+        await sb.from("profiles").update(p).eq("user_id", userId).select("display_language,timezone").single(),
+      );
+    },
+  };
+}

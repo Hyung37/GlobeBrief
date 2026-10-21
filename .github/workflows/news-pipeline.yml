@@ -1,0 +1,39 @@
+name: News pipeline
+# Best-effort 15-minute schedule. GitHub may delay scheduled runs; alerts are not real-time guarantees.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      suppress_notifications:
+        description: "Bulk/backfill run: update feeds without creating notifications"
+        type: boolean
+        default: false
+
+concurrency:
+  group: news-pipeline
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    env:
+      DATA_MODE: live
+      NEXT_PUBLIC_DATA_MODE: live
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      AI_SERVICE_URL: ${{ secrets.AI_SERVICE_URL }}
+      AI_SERVICE_TOKEN: ${{ secrets.AI_SERVICE_TOKEN }}
+      NEWS_PROVIDER: gdelt
+      AI_MAX_ARTICLES_PER_RUN: 20
+      AI_MAX_ARTICLES_PER_DAY: 100
+      AI_DAILY_TOKEN_BUDGET: 100000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run pipeline -- --once ${{ inputs.suppress_notifications && '--suppress-notifications' || '' }}

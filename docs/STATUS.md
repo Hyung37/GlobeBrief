@@ -1,0 +1,69 @@
+# STATUS — 2026-10-14
+
+**단계 판정: M0(UI 프로토타입) 완료. M1은 미완료** — 코드 경로는 구현했지만 실제 DB·AI 모델·시장 데이터 연결과 실제 기사 수집을 아직 검증하지 못했다 (외부 계정·키 필요). PRD §5.2 규칙대로 M1 완료로 보고하지 않는다.
+
+## 실행해서 확인한 것 (이 세션)
+
+| 검사 | 결과 |
+| --- | --- |
+| `npm run lint` / `npm run typecheck` | 통과 (0 오류) |
+| `npm run test` (Vitest) | 74개 통과 |
+| `npm run build` (Next.js 16.4) | 통과, 20개 라우트 |
+| `npm run test:e2e` (Playwright, demo, 1440px·360px) | 22개 통과 (디자인 변경 후) |
+| `services/ai` `python -m pytest` | 86개 통과 |
+| AI 서비스 프로세스 smoke (AI_MODE=off) | /health 200, /ready 200, 잘못된 토큰 401, off 모드 503 `AI_DISABLED` |
+| `npm run pipeline -- --once --dry-run --provider fixture` | 18건 계획 출력, DB·AI 호출 없음 |
+| `npm run pipeline -- --once --dry-run` (GDELT 실제) | **기사 0건**: 5개 쿼리 rate-limit, 한국어 쿼리 1개 구문 오류 → 쿼리 수정함(재검증 필요) |
+| `npm run markets:refresh -- --dry-run` | 키 없음으로 fetch 생략 |
+| `npm run evaluate` | 실행됨. 합성 데이터라 평가기 동작 확인일 뿐 (EVALUATION.md) |
+| 브라우저 수동 확인 | 지구본 렌더·국가 선택·패널·상세·피드·알림·모바일 레이아웃 스크린샷 확인, 콘솔 오류 0 |
+
+## 디자인 변경 (2026-10-14, 사용자 시안)
+
+라이트 테마·전면 지구본·국가 카드·헤더 통합 검색으로 UI 전면 교체 (`docs/adr/0003-light-design.md`). 검증: lint·typecheck 0 오류, 단위 74개, E2E 22개(데스크톱·360px) 통과, 1586px·360px 스크린샷 확인. `articles.image_url` 마이그레이션(`20261015000000_article_image.sql`) 추가 — 실제 DB 미적용.
+
+## 디자인 변경 2차 (2026-10-14): 우주 배경 전체 화면
+
+전체 화면 우주+실사 지구, 왼쪽 분야 레일, 오른쪽 도킹 패널, 나라 크기별 줌, 고품질 텍스처 (`docs/adr/0003-light-design.md` 개정). 검증: lint·typecheck 0 오류, 단위 78개, E2E 24개 통과(연속 3회; 수정 직후 1회 실행에서 3건 실패 후 재현 안 됨), 1586px·360px 스크린샷으로 한국·일본·미국·러시아·룩셈부르크 줌 확인. 헤드리스 소프트웨어 WebGL에서는 4K 텍스처 렌더링이 느려 스크린샷 시간이 길었음 — 실제 GPU 환경 성능은 별도 측정 필요. 구름 텍스처 라이선스 확인 필요.
+
+## 티켓 진행
+
+| 티켓 | 상태 | 비고 |
+| --- | --- | --- |
+| T00 점검 | 부분 | 저장소 없음 확인 → 신규 생성. GDELT 접근 시도(제한됨), AI·시장·DB 계정 없음. ADR 0001/0002, DATA_SOURCES 작성 |
+| T01 기반 | 완료 | 환경 계약, 공통 타입, repository 경계, demo fixtures, 스크립트 |
+| T02 지구본 | 완료 | FR-01/02/12, SC-01. WebGL 실패 대체·키보드 검색·URL 상태·요청 경합 방지 E2E |
+| T03 DB·Auth·관심 | 코드 완료 / 미검증 | 마이그레이션·RLS·API·로그인 UI. 실제 Supabase 적용과 A/B 두 계정 검사 필요 |
+| T04 실제 뉴스 | 코드 완료 / 미검증 | GDELT 어댑터·수집·중복·cursor. 실제 샘플 미확보 |
+| T05 AI 요약·번역 | 코드 완료 / 미검증 | FastAPI·검증·프롬프트. 실제 모델 1건 호출 필요 |
+| T06 관련성 | 규칙·검증 완료 / 실제 품질 미검증 | 직접·간접·근거 부족, 그룹/기업 구분은 fixture·테스트로만 확인 |
+| T07 피드·알림 | demo 완료 / live 미검증 | 규칙 단위테스트 + demo E2E. `apply_delivery` SQL은 실제 DB에서 미실행 |
+| T08 시장 | demo 완료 / live 미검증 | 그래프·기사 시점·휴장일·범위 밖 처리. 실제 1종 연결 필요 |
+| T09 사건 묶음 | 규칙 완료 | 높은 확신만 묶음, 새 사실만 알림, 등록 이전 사실의 반복 보도 억제 |
+| T10 배포 | 미착수 | Vercel·Render·Supabase 계정 필요. workflow 파일만 작성 |
+| T11 평가 | 도구만 | 실제 기사 100~150건 라벨링 필요 |
+| T12 M2 | 미착수 | |
+
+## 사용자가 해야 할 일 (M1 진행에 필요)
+
+1. **Supabase 프로젝트** 생성 → `supabase/migrations/*.sql`, `supabase/seed.sql` 적용 → 테스트 계정 2개.
+2. **Anthropic API 키** (서비스 호출용, Claude Code 구독과 별개) → `services/ai` 환경변수. 기본 모델 `claude-sonnet-5-5`.
+3. **Alpha Vantage 키** → SPY 응답 확인 후 `instruments.supported=true`.
+4. GDELT 접근을 다른 네트워크/시간에 재확인 (또는 승인된 RSS/뉴스 API 결정).
+5. **승인된 관계 자료**를 출처·확인일과 함께 `entity_relations`에 입력 (현재 live 관계 0건 → live 간접 연결은 생성되지 않음. 의도된 동작).
+6. 실제 사건 카탈로그(event 엔티티) 정의 — 가상 사건은 시드에서 제외했다.
+7. 배포 대상(Vercel/Render) 계정과 GitHub 저장소·Secrets.
+
+## 알려진 한계·결정
+
+- demo 알림 시뮬레이션 기사(4건)는 기사 상세·피드·알림에는 나오지만 국가별 뉴스 목록에는 나오지 않는다 (서버 목록은 고정 fixture).
+- 숫자 검증은 엄격하다: "1.2 billion" → "12억" 같은 단위 변환도 실패로 처리 (프롬프트가 원문 숫자 유지를 요구). 실제 모델로 실패율 측정 필요.
+- 관계의 지역·제품 범위(scope) 적합성은 자동 검사하지 않고 프롬프트에 맡긴다. 2-hop 경로 제한도 프롬프트 수준.
+- AI 서비스의 토큰 예산 카운터는 프로세스 메모리. 권위 있는 예산은 DB `reserve_usage`.
+- UI 메뉴는 한국어 고정, 기사 콘텐츠만 ko/en 전환.
+- live 뉴스 목록 정렬은 `first_seen_at` 기준 (GDELT는 발행 시각을 주지 않아 null로 저장).
+- `articles.category`, `countries`/`entities`의 표시 이름 열 등 TRD 표에 없는 열을 추가했다 (분야 필터·다국어 표시용).
+
+## 다음 작업
+
+T03 실제 Supabase 적용 → T05 실제 모델 1건 → T04 실제 기사 수집 → T07 두 계정 E2E → T08 SPY 1종 → T10 배포.
