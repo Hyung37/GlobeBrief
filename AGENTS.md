@@ -3,7 +3,7 @@
 모든 AI 코딩 도구(Claude Code, Codex 등)와 사람이 공통으로 따른다.
 
 ## 먼저 읽기
-- 요구사항: `GlobeBrief_기획서_PRD.md` (무엇·왜), 구현: `GlobeBrief_구현계획서_TRD.md` (어떻게)
+- 요구사항: `기획자료/GlobeBrief_기획서_PRD.md` (무엇·왜), 구현: `기획자료/GlobeBrief_구현계획서_TRD.md` (어떻게)
 - 현재 상태·다음 작업: `docs/STATUS.md`, 티켓 매핑: `docs/tickets/README.md`
 - AI 계약: `docs/contracts/ai-analyze-article.md` (Python `services/ai/app/schemas.py` ↔ TS `lib/contracts/ai.ts`가 같은 형태)
 

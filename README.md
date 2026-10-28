@@ -2,7 +2,7 @@
 
 조작 가능한 3D 지구본에서 세계 뉴스와 증시를 탐색하고, AI가 언어·국가의 경계를 넘어 사용자의 관심 대상(국가·기업·산업·사건)과 연결된 소식을 **근거와 함께** 알려주는 웹앱.
 
-- 기획서(PRD): [GlobeBrief_기획서_PRD.md](GlobeBrief_기획서_PRD.md) · 구현 계획(TRD): [GlobeBrief_구현계획서_TRD.md](GlobeBrief_구현계획서_TRD.md)
+- 기획서(PRD): [기획자료/GlobeBrief_기획서_PRD.md](기획자료/GlobeBrief_기획서_PRD.md) · 구현 계획(TRD): [기획자료/GlobeBrief_구현계획서_TRD.md](기획자료/GlobeBrief_구현계획서_TRD.md)
 - 진행 상태: [docs/STATUS.md](docs/STATUS.md) — **현재 M0(시연) 완료, M1은 외부 설정 대기**
 
 ## 현재 실제 지원 범위
@@ -72,6 +72,7 @@ supabase/            migrations(테이블·RLS·작업 함수), seed.sql
 fixtures/            가상 기사·관계·가격·평가 데이터
 tests/               unit(Vitest), e2e(Playwright)
 docs/                STATUS, DATA_SOURCES, RUNBOOK, EVALUATION, adr, tickets, contracts
+기획자료/            PRD·TRD·간단기획서·팀플기획서·발표자료(pptx)·발표 대본
 ```
 
 ## 데이터 출처·라이선스
