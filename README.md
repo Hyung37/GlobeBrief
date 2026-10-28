@@ -4,6 +4,7 @@
 
 - 기획서(PRD): [기획자료/GlobeBrief_기획서_PRD.md](기획자료/GlobeBrief_기획서_PRD.md) · 구현 계획(TRD): [기획자료/GlobeBrief_구현계획서_TRD.md](기획자료/GlobeBrief_구현계획서_TRD.md)
 - 진행 상태: [docs/STATUS.md](docs/STATUS.md) — **현재 M0(시연) 완료, M1은 외부 설정 대기**
+- 일정(MVP 발표 11/18 · 최종 발표 12/9): [docs/MVP_일정.md](docs/MVP_일정.md)
 
 ## 현재 실제 지원 범위
 
