@@ -1,3 +1,17 @@
+# STATUS — 2026-11-04
+
+## 2026-11-04 외부 데이터 연결 확인
+
+| 검사 | 결과 |
+| --- | --- |
+| `npm ci` + `npm run dev` (demo) | `/` 200, `/api/status` 200 (mode=demo). 화면은 눈으로 확인 전. `npm ci`가 취약점 17개(critical 1) 보고, Next.js 16.4.0 보안 업그레이드 권고 → 배포(12/8) 전 처리 필요 |
+| Alpha Vantage (`markets:refresh --dry-run` + QQQ 단건) | SPY·QQQ 각 100거래일 응답, 마지막 2026-11-03. DB 저장 미검증 |
+| KRX Open API (임시 스크립트) | 이용 승인 후 KOSPI·KOSDAQ 일별시세 200 응답. 승인 전 401. 어댑터 미구현. 상세 `docs/DATA_SOURCES.md` |
+| GDELT (`pipeline --once --dry-run`) | **0건** (rate limit 2, fetch failed 3), curl 단건 429 |
+| Supabase · AI | 키 미입력으로 미검증. AI 키는 대기 중(`AI_MODE=off`) |
+
+---
+
 # STATUS — 2026-10-14
 
 **단계 판정: M0(UI 프로토타입) 완료. M1은 미완료** — 코드 경로는 구현했지만 실제 DB·AI 모델·시장 데이터 연결과 실제 기사 수집을 아직 검증하지 못했다 (외부 계정·키 필요). PRD §5.2 규칙대로 M1 완료로 보고하지 않는다.

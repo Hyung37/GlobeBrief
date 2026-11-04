@@ -1,6 +1,6 @@
 # DATA_SOURCES (T00 기록)
 
-마지막 확인: 2026-10-14. "구현됨"은 코드가 있다는 뜻이고, "검증됨"은 실제 응답으로 확인했다는 뜻이다.
+마지막 확인: 2026-11-04 (시장 데이터·GDELT). "구현됨"은 코드가 있다는 뜻이고, "검증됨"은 실제 응답으로 확인했다는 뜻이다.
 
 ## 뉴스: GDELT DOC 2.0 API
 
@@ -17,14 +17,16 @@
 
 **2026-10-14 시도 결과**: curl 단건 요청 다수와 dry-run 1회(6개 쿼리) 결과, 영어 쿼리 1건은 `{}`(0건), 나머지는 rate-limit 문구. 한국어 쿼리 1건은 "OR clauses too long or too short" — 2글자 한국어 단어가 GDELT 최소 길이 미만. 따옴표 구문으로 수정했으나 재검증 전. Node fetch는 한 차례 연결 시간 초과(curl은 연결됨) — 실행 네트워크에서 재확인 필요.
 
+**2026-11-04 재시도**: dry-run 1회(5개 쿼리) 결과 **0건** — 2개 `GDELT_RATE_LIMITED`, 3개 `fetch failed`. 직후 curl 단건도 HTTP 429. 연속 시도 후라 제한이 누적됐을 수 있음 → 간격을 두고 재시도, 11/6까지 계속 실패하면 대체 소스 결정(`docs/MVP_일정.md`).
+
 **결론**: 한국어·영어 샘플 각 3건 확보(TRD §5.1-1) **미완료**. 다른 네트워크/시간대에서 `npm run pipeline -- --once --dry-run` 재실행 필요. 본문이 필요하면 발행처 RSS나 승인된 뉴스 API를 별도로 결정해야 한다(임의 URL 크롤러는 만들지 않음).
 
 ## 시장: Alpha Vantage TIME_SERIES_DAILY
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | 어댑터 구현됨 (`lib/providers/market/alphavantage.ts`), **미검증 (키 없음)** |
-| 대상 | SPY (NYSE Arca, USD) — "미국 시장 관련 ETF"로 표시, S&P 500 지수로 부르지 않음 |
+| 상태 | 어댑터 구현됨 (`lib/providers/market/alphavantage.ts`), **응답 검증됨 (2026-11-04)**: SPY·QQQ 각 100거래일(compact), 마지막 2026-11-03 (SPY 754.35, QQQ 685.28). DB 저장은 미검증 |
+| 대상 | SPY (NYSE Arca, USD) — "미국 시장 관련 ETF"로 표시, S&P 500 지수로 부르지 않음. QQQ는 응답만 확인, 시드 미등록 |
 | 가격 기준 | 비수정 일별 종가 (`close_unadjusted`). 수정주가와 섞지 않음 |
 | 시드 상태 | `supported=false`. 실제 응답·사용 조건 확인 후 true로 변경 |
 | 한국·일본 | 미지원 (접근 가능성 미확인). UI에 미지원으로 표시 |
@@ -45,11 +47,17 @@ world-atlas `countries-110m.json` (ISC, Natural Earth public domain) 로컬 포�
 
 ## 시장: 한국 지수 (코스피·코스닥) — 출처 결정 (2026-10-28)
 
-예측(ADR 0004)과 시장 정보에 필요. **결정: KRX Open API를 쓴다.** 2026-10-28 코스피·코스닥 지수 데이터 이용 신청 완료(사용자 보고). **실제 응답은 아직 미검증** — 키를 `.env.local`에 넣고 일별시세를 받아 본 뒤 기록한다.
+예측(ADR 0004)과 시장 정보에 필요. **결정: KRX Open API를 쓴다.** 코드 어댑터는 아직 없음(키는 `KRX_API_KEY`).
+
+**2026-11-04 응답 검증됨** (임시 스크립트, DB 저장 없음):
+- 절차: 인증키 발급 → API별 이용 신청(KOSPI·KOSDAQ 시리즈 일별시세정보) → 승인(신청 당일 승인, 사용기간 2026-11-04~2027-02-03, 갱신 필요). 승인 전에는 HTTP 401 `Unauthorized API Call`.
+- 호출: `GET https://data-dbg.krx.co.kr/svc/apis/idx/kospi_dd_trd?basDd=YYYYMMDD` (코스닥은 `kosdaq_dd_trd`), 헤더 `AUTH_KEY`.
+- 응답: `OutBlock_1[]`, 필드 `BAS_DD, IDX_CLSS, IDX_NM, CLSPRC_IDX, CMPPREVDD_IDX, FLUC_RT, OPNPRC_IDX, HGPRC_IDX, LWPRC_IDX, ACC_TRDVOL, ACC_TRDVAL, MKTCAP`. 지수 행은 `IDX_NM`이 `코스피`·`코스닥`인 행(값은 문자열).
+- 2026-11-03: 코스피 5648.79(-3.59%), 코스닥 704.39(-4.08%). 11-04 15:40(KST, 장 마감 10분 후)에는 11-04 데이터 0행 → 당일 저녁 이전에는 없음. 08:00 갱신은 아직 미확인(11-05 아침 확인).
 
 | 후보 | 비용 | 장점 | 걸리는 점 |
 | --- | --- | --- | --- |
-| **KRX Open API** ([openapi.krx.co.kr](https://openapi.krx.co.kr/contents/OPP/INFO/service/OPPINFO004.cmd), **채택**) | 이용 신청 완료 | 거래소 공식. KOSPI·KOSDAQ 시리즈 일별시세(2010-01-04~). 매일 08:00(KST) 갱신으로 알려짐 → 장 시작 전 전날 종가 확보 | 실제 갱신 시각·호출 한도·이용 조건 확인 필요 |
+| **KRX Open API** ([openapi.krx.co.kr](https://openapi.krx.co.kr/contents/OPP/INFO/service/OPPINFO004.cmd), **채택**) | 이용 승인 완료 | 거래소 공식. KOSPI·KOSDAQ 시리즈 일별시세(2010-01-04~). 매일 08:00(KST) 갱신으로 알려짐 → 장 시작 전 전날 종가 확보 | 실제 갱신 시각·호출 한도·이용 조건 확인 필요 |
 | 공공데이터포털 금융위원회_지수시세정보 ([data.go.kr/data/15094807](https://www.data.go.kr/data/15094807/openapi.do), 예비) | 무료 | 정부 공식, 개인 신청, 자동승인, 개발계정 10,000건 | **기준일 다음 영업일 13시 이후** 갱신. 공공누리 제4유형(출처표시·상업적 이용금지·변경금지). KRX가 막히면 채점용으로 사용 |
 | 한국은행 ECOS 주식시장(일) (802Y001로 알려짐) | 무료 | 회원가입 즉시 인증키 | 갱신 시점·항목 미확인 |
 | 한국투자증권 KIS Developers | 무료로 알려짐(미확인) | 장중·당일 지수까지 조회 | 증권 계좌 개설 필요, 증권사 시세 재표시 조건 미확인 → 쓰지 않음 |
