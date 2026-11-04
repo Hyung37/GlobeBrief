@@ -8,7 +8,7 @@ npm ci && npm run build && npm start      # 환경변수 없이 demo
 ```
 
 ## 2. Supabase
-1. 프로젝트 생성 → SQL Editor에서 `supabase/migrations/20261014000000_init.sql` 실행 → `supabase/seed.sql` 실행 (또는 Supabase CLI `supabase db push`).
+1. 프로젝트 생성 → `supabase/migrations/`의 파일을 **이름 순서대로 모두** 실행(init → article_image → explicit_grants) → `supabase/seed.sql` 실행. SQL Editor에 붙여넣거나, 세션 풀러 주소(Connect → Session pooler)로 직접 접속해 실행한다. `explicit_grants`가 빠지면 새 프로젝트에서는 앱이 표를 읽지 못하고, 예전 프로젝트에서는 anon에 불필요한 권한이 남는다.
 2. Auth → Email 활성화, Site URL·Redirect URL에 `https://<web>/auth/callback` 추가.
 3. 테스트 계정 A·B 생성 → A는 삼성전자, B는 미국 등록 → B 세션으로 A의 interest id에 PATCH/DELETE 시 404/무변경인지 확인 (SC-05).
 
@@ -26,11 +26,11 @@ AI_MODE=provider AI_PROVIDER=anthropic AI_API_KEY=... AI_SERVICE_TOKEN=... \
 확인: `/api/status`의 mode=live, `/api/me/interests` 비로그인 401, 응답 헤더 `Cache-Control: private, no-store`.
 
 ## 5. 배치 (GitHub Actions)
-Secrets: `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AI_SERVICE_URL`, `AI_SERVICE_TOKEN`, `MARKET_API_KEY`.
+Secrets: `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AI_SERVICE_URL`, `AI_SERVICE_TOKEN`, `MARKET_API_KEY`, `KRX_API_KEY`.
 1. `News pipeline` → workflow_dispatch, `suppress_notifications=true` (최초 backfill은 알림 없이).
 2. 같은 작업 재실행 → `articles`, `notifications` 행 수가 늘지 않는지(멱등성) 확인.
 3. 이후 15분 schedule에 맡긴다 (GitHub 예약은 지연될 수 있음 — 정시 보장 아님).
-4. `Market refresh` 수동 실행 → `market_bars` 확인 → `instruments.supported=true`.
+4. `Market refresh` 수동 실행 → `market_bars` 확인 (4종목: KOSPI·KOSDAQ는 KRX, SPY·QQQ는 Alpha Vantage. 첫 실행은 KRX 약 150일치 백필). 예약: 08:20 KST 월–금.
 
 ## 6. 장애 대응
 | 증상 | 확인 | 조치 |

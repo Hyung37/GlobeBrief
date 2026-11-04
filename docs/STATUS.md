@@ -1,14 +1,16 @@
 # STATUS — 2026-11-04
 
+> 11/4 작업을 쉽게 정리한 글과 직접 확인하는 방법: [작업정리_2026-11-04.md](작업정리_2026-11-04.md)
+
 ## 외부 서비스·키 현황 (11/4, 팀 공유용)
 
 키 **값**은 여기에 쓰지 않는다. 키는 각자 PC의 `.env.local`·`services/ai/.env`에만 넣고(GitHub에 안 올라감), 팀원끼리는 개인 메시지로 전달한다. 칸 이름은 `.env.example`, `services/ai/.env.example` 참고.
 
 | 서비스 | 용도 | 넣는 칸 | 상태 |
 | --- | --- | --- | --- |
-| Supabase | DB·로그인 | `.env.local`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | ✅ 연결 확인. 이메일 로그인 켜짐. **DB 표는 아직 없음** (다음 단계에서 생성) |
+| Supabase | DB·로그인 | `.env.local`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (+ 관리용 `SUPABASE_DB_URL`, `SUPABASE_DB_PASSWORD`) | ✅ **DB 표·권한·기본 데이터 생성 완료(11/4).** 로그인 → 관심 등록 → 새로고침 유지, 두 계정 분리 확인 |
 | Alpha Vantage | 미국 주가 (SPY·QQQ) | `.env.local`: `MARKET_API_KEY` | ✅ 100일치 받아짐 (11/3 SPY 754.35, QQQ 685.28) |
-| KRX Open API | 한국 지수 (코스피·코스닥) | `.env.local`: `KRX_API_KEY` | ✅ 받아짐 (11/3 코스피 5,648.79, 코스닥 704.39). 이용 기간 2027/02/03까지. **연결 코드는 아직 없음** |
+| KRX Open API | 한국 지수 (코스피·코스닥) | `.env.local`: `KRX_API_KEY` | ✅ 받아짐 (11/3 코스피 5,648.79, 코스닥 704.39). 이용 기간 2027/02/03까지. **연결 코드 완성, 4종목 시세 DB 저장 완료(11/4)** |
 | GDELT | 해외 뉴스 | 키 없음 | ❌ 요청 제한. 학교 네트워크 탓으로 추정 → 11/4 저녁 집 와이파이로 재시험 |
 | AI (Anthropic) | 기사 요약·분석 | `services/ai/.env`: `AI_API_KEY` | ⏸ 비어 있음. 교수님께 학교 크레딧 문의 중. 지금은 꺼짐(`AI_MODE=off`), 모델은 가장 저렴한 Haiku |
 
@@ -18,7 +20,6 @@
 | --- | --- |
 | 11/4 저녁 | GDELT 뉴스 재시험 (집 와이파이) |
 | 11/5 아침 8시 이후 | KRX에 11/4 데이터가 올라왔는지 확인 → 예측 시간표 확정 |
-| 시간 될 때 | Supabase DB 표 만들기, 로그인·두 계정 분리 확인 |
 | **11/6(금)까지** | AI 결정: 학교 크레딧 / Gemini 무료 / Claude Haiku 5달러 |
 | **11/6(금)까지** | GDELT가 계속 안 되면 다른 뉴스 소스(RSS 등)로 교체 |
 
@@ -30,7 +31,14 @@
 | Alpha Vantage (`markets:refresh --dry-run` + QQQ 단건) | SPY·QQQ 각 100거래일 응답, 마지막 2026-11-03. DB 저장 미검증 |
 | KRX Open API (임시 스크립트) | 이용 승인 후 KOSPI·KOSDAQ 일별시세 200 응답. 승인 전 401. 어댑터 미구현. 상세 `docs/DATA_SOURCES.md` |
 | GDELT (`pipeline --once --dry-run`) | **0건** (rate limit 2, fetch failed 3), curl 단건 429 |
-| Supabase 키 | publishable 키로 `/auth/v1/settings` 200(이메일 로그인 켜짐), secret 키로 REST 조회 시 404 `PGRST205`(키 인정, 표 없음; 틀린 키는 401). 마이그레이션 미적용 |
+| Supabase 키 | publishable 키로 `/auth/v1/settings` 200(이메일 로그인 켜짐), secret 키로 REST 조회 시 404 `PGRST205`(키 인정, 표 없음; 틀린 키는 401) |
+| Supabase DB 구성 | 세션 풀러(`aws-0-ap-northeast-2`)로 직접 접속. 마이그레이션 3개(init·article_image·explicit_grants)를 한 트랜잭션으로 적용, seed 적용: 국가 174·엔티티 12·별칭 49·관계 0·종목 1(SPY, supported=false). 이 프로젝트는 예전 기본 권한(anon/authenticated에 전체 권한 자동 부여)이었음 → `20261104000000_explicit_grants.sql`이 전부 회수 후 필요한 것만 부여. 실제 권한 표(역할×테이블·함수)로 확인 |
+| 권한 단위 테스트 | `tests/unit/grants.test.ts` 11개 추가(먼저 실패 확인 후 마이그레이션 작성). `npm run test` 89개 통과, `tsc --noEmit` 통과 |
+| RLS·SC-05 (DB API) | 테스트 계정 A·B(Admin API로 이메일 확인된 상태로 생성, 자격 증명은 `.env.test.local`) 18개 검사 통과: B는 A의 관심 조회·수정·삭제 0건, A 명의 등록 403, user_id 변경 403, 팔로우 불가 대상 거부, 비로그인 개인 표 401, 작업 표·함수 403, my_feed 허용 |
+| SC-05 (앱 API, live) | `/api/status` mode=live. 비로그인 `/api/me/interests` 401, B의 A 관심 PATCH 404·DELETE 204(무변경), 본문의 다른 user_id 무시(세션 사용자로 등록), 개인 응답 `private, no-store`. 피드·알림 조회 200 |
+| 시세 4종목 DB 저장 | KRX 어댑터 추가(테스트 14개 먼저). 시드에 KOSPI·KOSDAQ·QQQ 추가, 4종목 `supported=true`(시드 재생성 시 국가 중심 좌표가 현재 `lib/countries`와 맞춰짐 — 기존 DB 값은 upsert 대상 아님). `markets:refresh` live: KOSPI·KOSDAQ 101, SPY·QQQ 100거래일, 마지막 2026-11-03. 재실행 후 총 402행 그대로(멱등). `/api/status` market_instruments=4, `/api/markets?country=KR` 최신 종가 표시. 한 종목이라도 실패하면 종료 코드 1(이전: 전부 실패일 때만). 워크플로 예약 08:20 KST 월–금, `KRX_API_KEY` Secret 추가 필요 |
+| 검사 묶음 | `npm run test` 103개, `tsc --noEmit`, 변경 파일 eslint 통과 |
+| 1주차 목표 (브라우저) | Playwright(headless Chromium)로 B 로그인 → `/feed` → `/interests`에서 엔비디아 등록 (1/10→2/10) → 새로고침 후 2/10 유지. 스크린샷 확인. Auth URL Configuration(Site URL·Redirect)은 미설정 — 회원가입 메일 쓸 때 필요 |
 | AI | 키 대기 중(`AI_MODE=off`, 모델 설정 `claude-haiku-5-5`) |
 
 ---

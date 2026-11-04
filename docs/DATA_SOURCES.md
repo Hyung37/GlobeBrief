@@ -25,11 +25,11 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | 어댑터 구현됨 (`lib/providers/market/alphavantage.ts`), **응답 검증됨 (2026-11-04)**: SPY·QQQ 각 100거래일(compact), 마지막 2026-11-03 (SPY 754.35, QQQ 685.28). DB 저장은 미검증 |
-| 대상 | SPY (NYSE Arca, USD) — "미국 시장 관련 ETF"로 표시, S&P 500 지수로 부르지 않음. QQQ는 응답만 확인, 시드 미등록 |
+| 상태 | 어댑터 구현됨 (`lib/providers/market/alphavantage.ts`), **응답·DB 저장 검증됨 (2026-11-04)**: SPY·QQQ 각 100거래일(compact), 마지막 2026-11-03 (SPY 754.35, QQQ 685.28). 재실행 시 중복 없음 |
+| 대상 | SPY (NYSE Arca, USD), QQQ (NASDAQ, USD) — "미국 시장 관련 ETF"로 표시, 지수로 부르지 않음 |
 | 가격 기준 | 비수정 일별 종가 (`close_unadjusted`). 수정주가와 섞지 않음 |
-| 시드 상태 | `supported=false`. 실제 응답·사용 조건 확인 후 true로 변경 |
-| 한국·일본 | 미지원 (접근 가능성 미확인). UI에 미지원으로 표시 |
+| 시드 상태 | `supported=true` (2026-11-04, 응답 확인 후) |
+| 한국 | KRX Open API로 지수 수집 (아래 절). 일본은 미지원 |
 | 오류 처리 | 200 응답의 Note/Information 문구를 오류로 처리, 0·NaN 가격 저장 금지, 실패 시 기존 값 유지 |
 
 ## AI 모델: Anthropic
@@ -47,7 +47,7 @@ world-atlas `countries-110m.json` (ISC, Natural Earth public domain) 로컬 포�
 
 ## 시장: 한국 지수 (코스피·코스닥) — 출처 결정 (2026-10-28)
 
-예측(ADR 0004)과 시장 정보에 필요. **결정: KRX Open API를 쓴다.** 코드 어댑터는 아직 없음(키는 `KRX_API_KEY`).
+예측(ADR 0004)과 시장 정보에 필요. **결정: KRX Open API를 쓴다.** 어댑터 `lib/providers/market/krx.ts`(테스트 `tests/unit/krx.test.ts`), 키 `KRX_API_KEY`. 종목 `inst-kospi`(`kospi_dd_trd:코스피`)·`inst-kosdaq`(`kosdaq_dd_trd:코스닥`), `supported=true`. 날짜당 1회 호출이라 첫 실행은 150일(약 101거래일) 백필, 이후 마지막 저장일 다음 날부터. **2026-11-04 DB 저장 검증됨**: 각 101거래일, 재실행 시 중복 없음.
 
 **2026-11-04 응답 검증됨** (임시 스크립트, DB 저장 없음):
 - 절차: 인증키 발급 → API별 이용 신청(KOSPI·KOSDAQ 시리즈 일별시세정보) → 승인(신청 당일 승인, 사용기간 2026-11-04~2027-02-03, 갱신 필요). 승인 전에는 HTTP 401 `Unauthorized API Call`.

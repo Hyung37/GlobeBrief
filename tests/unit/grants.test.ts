@@ -1,0 +1,129 @@
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+// Supabase no longer grants Data API access to new public tables by default
+// (changelog 45329). Table privileges must be explicit and match the RLS policies:
+// RLS decides which rows, grants decide whether the role can touch the table at all.
+
+const dir = path.resolve(import.meta.dirname, "../../supabase/migrations");
+const sql = readdirSync(dir)
+  .filter((f) => f.endsWith(".sql"))
+  .sort()
+  .map((f) => readFileSync(path.join(dir, f), "utf8"))
+  .join("\n")
+  .replace(/--[^\n]*/g, "")
+  .replace(/\s+/g, " ")
+  .toLowerCase();
+
+function grantsMigration(): string {
+  const file = readdirSync(dir).find((f) => f.endsWith("_explicit_grants.sql"));
+  if (!file) throw new Error("explicit grants migration missing");
+  return readFileSync(path.join(dir, file), "utf8").replace(/--[^\n]*/g, "").replace(/\s+/g, " ").toLowerCase();
+}
+
+const tables = [...sql.matchAll(/create table (?:if not exists )?public\.(\w+)/g)].map((m) => m[1]);
+
+type Grant = { privs: string[]; tables: string[] | "all"; roles: string[] };
+const grants: Grant[] = [...sql.matchAll(/grant ([^;]+?) on (?!function)(all tables in schema public|[\w., ]+?) to ([\w, ]+);/g)].map((m) => ({
+  privs: m[1].replace(/\([^)]*\)/g, "").split(",").map((p) => p.trim()),
+  tables: m[2] === "all tables in schema public" ? "all" : m[2].split(",").map((t) => t.trim().replace(/^public\./, "")),
+  roles: m[3].split(",").map((r) => r.trim()),
+}));
+
+function privsOf(role: string, table: string): Set<string> {
+  const out = new Set<string>();
+  for (const g of grants) {
+    if (!g.roles.includes(role)) continue;
+    if (g.tables !== "all" && !g.tables.includes(table)) continue;
+    g.privs.forEach((p) => out.add(p));
+  }
+  return out;
+}
+
+const policies = [...sql.matchAll(/create policy \w+ on public\.(\w+) for (select|insert|update|delete) (?:to [\w, ]+ )?(using|with check) \((.*?)\);/g)].map((m) => ({
+  table: m[1],
+  cmd: m[2],
+  ownerOnly: m[4].includes("auth.uid()"),
+}));
+const selectPolicies = policies.filter((p) => p.cmd === "select");
+const publicRead = [...new Set(selectPolicies.filter((p) => !p.ownerOnly).map((p) => p.table))];
+const ownerRead = [...new Set(selectPolicies.filter((p) => p.ownerOnly).map((p) => p.table))];
+const withPolicy = new Set(policies.map((p) => p.table));
+
+describe("table grants (Data API exposure)", () => {
+  it("parses the schema", () => {
+    expect(tables.length).toBeGreaterThan(20);
+    expect(publicRead).toContain("countries");
+    expect(ownerRead).toContain("interests");
+  });
+
+  it("worker (service_role) can read and write every table", () => {
+    for (const t of tables) {
+      expect([...privsOf("service_role", t)].sort(), t).toEqual(["delete", "insert", "select", "update"]);
+    }
+  });
+
+  it("public-read tables are selectable by anon and authenticated", () => {
+    for (const t of publicRead) {
+      expect(privsOf("anon", t).has("select"), `anon ${t}`).toBe(true);
+      expect(privsOf("authenticated", t).has("select"), `authenticated ${t}`).toBe(true);
+    }
+  });
+
+  it("owner-only tables are selectable by authenticated, never by anon", () => {
+    for (const t of ownerRead) {
+      expect(privsOf("authenticated", t).has("select"), t).toBe(true);
+      expect(privsOf("anon", t).size, `anon ${t}`).toBe(0);
+    }
+  });
+
+  it("anon never gets write privileges", () => {
+    for (const t of tables) {
+      for (const p of ["insert", "update", "delete"]) expect(privsOf("anon", t).has(p), `anon ${p} ${t}`).toBe(false);
+    }
+  });
+
+  it("users can follow and unfollow (interests insert/delete)", () => {
+    const p = privsOf("authenticated", "interests");
+    expect(p.has("insert")).toBe(true);
+    expect(p.has("delete")).toBe(true);
+  });
+
+  it("authenticated writes only where an RLS policy allows that command", () => {
+    for (const t of tables) {
+      for (const cmd of ["insert", "update", "delete"]) {
+        if (!privsOf("authenticated", t).has(cmd)) continue;
+        expect(policies.some((p) => p.table === t && p.cmd === cmd), `authenticated ${cmd} ${t} has no policy`).toBe(true);
+      }
+    }
+  });
+
+  it("tables without any policy are not exposed to anon or authenticated", () => {
+    for (const t of tables.filter((x) => !withPolicy.has(x))) {
+      expect(privsOf("anon", t).size, `anon ${t}`).toBe(0);
+      expect(privsOf("authenticated", t).size, `authenticated ${t}`).toBe(0);
+    }
+  });
+
+  it("drops broad default privileges before granting (old projects auto-grant everything)", () => {
+    const g = grantsMigration();
+    const revokeAt = g.indexOf("revoke all on all tables in schema public from anon, authenticated;");
+    expect(revokeAt, "revoke all tables").toBeGreaterThanOrEqual(0);
+    expect(g.indexOf("grant select on", revokeAt), "grants come after the revoke").toBeGreaterThan(revokeAt);
+    expect(g).toMatch(/alter default privileges for role postgres in schema public revoke all on tables from anon, authenticated;/);
+    expect(g).toMatch(/alter default privileges for role postgres in schema public revoke all on functions from public, anon, authenticated;/);
+  });
+
+  it("re-grants the column-limited updates after the revoke", () => {
+    const g = grantsMigration();
+    const after = g.slice(g.indexOf("revoke all on all tables in schema public from anon, authenticated;"));
+    expect(after).toMatch(/grant update \(read_at\) on public\.notifications to authenticated;/);
+    expect(after).toMatch(/grant update \(include_indirect, high_importance_only, notifications_enabled\) on public\.interests to authenticated;/);
+    expect(after).toMatch(/grant update \(display_language, timezone\) on public\.profiles to authenticated;/);
+  });
+
+  it("signed-in users can call my_feed", () => {
+    expect(/grant execute on function public\.my_feed\([^)]*\) to authenticated;/.test(sql)).toBe(true);
+  });
+});

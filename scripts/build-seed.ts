@@ -2,7 +2,7 @@
  * Generates supabase/seed.sql for live mode:
  *  - all countries (news_supported for KR/US/JP)
  *  - the entity catalog EXCEPT synthetic events (live events must be defined from real sources)
- *  - instruments: SPY via Alpha Vantage, supported=false until T00 confirms access (docs/DATA_SOURCES.md)
+ *  - instruments: KOSPI·KOSDAQ via KRX Open API, SPY·QQQ via Alpha Vantage (access verified, docs/DATA_SOURCES.md)
  * Synthetic relations are never seeded. Real relations must be added with source + verified_at.
  *
  * Run: npm run build:seed
@@ -39,9 +39,19 @@ for (const e of ENTITIES.filter((x) => x.type !== "event")) {
   }
 }
 
-lines.push(
-  `insert into public.instruments (id,entity_id,country_code,exchange,exchange_timezone,symbol,provider,provider_symbol,name_ko,name_en,note_ko,note_en,currency,instrument_type,price_basis,supported) values ('inst-spy',null,'US','NYSE Arca','America/New_York','SPY','alphavantage','SPY','SPDR S&P 500 ETF','SPDR S&P 500 ETF Trust','미국 시장 관련 ETF (S&P 500 지수 자체가 아님)','US-market ETF (not the S&P 500 index itself)','USD','etf','close_unadjusted',false) on conflict (id) do nothing;`,
-);
+// Prediction targets (ADR 0004). Responses verified 2026-11-04 (docs/DATA_SOURCES.md), so supported=true.
+const INSTRUMENTS: [string, string, string, string, string, string, string, string, string, string, string, string, string][] = [
+  // id, country, exchange, timezone, symbol, provider, provider_symbol, name_ko, name_en, note_ko, note_en, currency, type
+  ["inst-kospi", "KR", "KRX", "Asia/Seoul", "KOSPI", "krx", "kospi_dd_trd:코스피", "코스피", "KOSPI", "한국 유가증권시장 대표 지수", "Korea Composite Stock Price Index", "KRW", "index"],
+  ["inst-kosdaq", "KR", "KRX", "Asia/Seoul", "KOSDAQ", "krx", "kosdaq_dd_trd:코스닥", "코스닥", "KOSDAQ", "한국 코스닥시장 대표 지수", "KOSDAQ Composite Index", "KRW", "index"],
+  ["inst-spy", "US", "NYSE Arca", "America/New_York", "SPY", "alphavantage", "SPY", "SPDR S&P 500 ETF", "SPDR S&P 500 ETF Trust", "미국 시장 관련 ETF (S&P 500 지수 자체가 아님)", "US-market ETF (not the S&P 500 index itself)", "USD", "etf"],
+  ["inst-qqq", "US", "NASDAQ", "America/New_York", "QQQ", "alphavantage", "QQQ", "Invesco QQQ ETF", "Invesco QQQ Trust", "나스닥 100 추종 ETF (지수 자체가 아님)", "Nasdaq-100 tracking ETF (not the index itself)", "USD", "etf"],
+];
+for (const [id, cc, ex, tz, sym, prov, psym, nko, nen, noteKo, noteEn, cur, type] of INSTRUMENTS) {
+  lines.push(
+    `insert into public.instruments (id,entity_id,country_code,exchange,exchange_timezone,symbol,provider,provider_symbol,name_ko,name_en,note_ko,note_en,currency,instrument_type,price_basis,supported) values (${[id, null, cc, ex, tz, sym, prov, psym, nko, nen, noteKo, noteEn, cur, type, "close_unadjusted", true].map(q).join(",")}) on conflict (id) do update set exchange=excluded.exchange,provider=excluded.provider,provider_symbol=excluded.provider_symbol,name_ko=excluded.name_ko,name_en=excluded.name_en,note_ko=excluded.note_ko,note_en=excluded.note_en,supported=excluded.supported;`,
+  );
+}
 lines.push("commit;", "");
 
 const out = path.resolve(__dirname, "../supabase/seed.sql");

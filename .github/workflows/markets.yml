@@ -1,8 +1,10 @@
 name: Market refresh
-# Daily closes only (after US close). Separate from the news schedule.
+# Daily closes only. Separate from the news schedule.
+# 23:20 UTC Sun–Thu = 08:20 KST Mon–Fri: after the US close (06:00 KST) and after KRX
+# publishes the previous Korean trading day (08:00 KST, to be confirmed — docs/DATA_SOURCES.md).
 on:
   schedule:
-    - cron: "30 22 * * 1-5"
+    - cron: "20 23 * * 0-4"
   workflow_dispatch:
 
 concurrency:
@@ -18,8 +20,8 @@ jobs:
       NEXT_PUBLIC_DATA_MODE: live
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      MARKET_PROVIDER: alphavantage
       MARKET_API_KEY: ${{ secrets.MARKET_API_KEY }}
+      KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
