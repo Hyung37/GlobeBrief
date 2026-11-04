@@ -1,6 +1,28 @@
 # STATUS — 2026-11-04
 
-## 2026-11-04 외부 데이터 연결 확인
+## 외부 서비스·키 현황 (11/4, 팀 공유용)
+
+키 **값**은 여기에 쓰지 않는다. 키는 각자 PC의 `.env.local`·`services/ai/.env`에만 넣고(GitHub에 안 올라감), 팀원끼리는 개인 메시지로 전달한다. 칸 이름은 `.env.example`, `services/ai/.env.example` 참고.
+
+| 서비스 | 용도 | 넣는 칸 | 상태 |
+| --- | --- | --- | --- |
+| Supabase | DB·로그인 | `.env.local`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | ✅ 연결 확인. 이메일 로그인 켜짐. **DB 표는 아직 없음** (다음 단계에서 생성) |
+| Alpha Vantage | 미국 주가 (SPY·QQQ) | `.env.local`: `MARKET_API_KEY` | ✅ 100일치 받아짐 (11/3 SPY 754.35, QQQ 685.28) |
+| KRX Open API | 한국 지수 (코스피·코스닥) | `.env.local`: `KRX_API_KEY` | ✅ 받아짐 (11/3 코스피 5,648.79, 코스닥 704.39). 이용 기간 2027/02/03까지. **연결 코드는 아직 없음** |
+| GDELT | 해외 뉴스 | 키 없음 | ❌ 요청 제한. 학교 네트워크 탓으로 추정 → 11/4 저녁 집 와이파이로 재시험 |
+| AI (Anthropic) | 기사 요약·분석 | `services/ai/.env`: `AI_API_KEY` | ⏸ 비어 있음. 교수님께 학교 크레딧 문의 중. 지금은 꺼짐(`AI_MODE=off`), 모델은 가장 저렴한 Haiku |
+
+**다음 할 일**
+
+| 언제 | 할 일 |
+| --- | --- |
+| 11/4 저녁 | GDELT 뉴스 재시험 (집 와이파이) |
+| 11/5 아침 8시 이후 | KRX에 11/4 데이터가 올라왔는지 확인 → 예측 시간표 확정 |
+| 시간 될 때 | Supabase DB 표 만들기, 로그인·두 계정 분리 확인 |
+| **11/6(금)까지** | AI 결정: 학교 크레딧 / Gemini 무료 / Claude Haiku 5달러 |
+| **11/6(금)까지** | GDELT가 계속 안 되면 다른 뉴스 소스(RSS 등)로 교체 |
+
+## 2026-11-04 외부 데이터 연결 확인 (기술 기록)
 
 | 검사 | 결과 |
 | --- | --- |
@@ -8,7 +30,8 @@
 | Alpha Vantage (`markets:refresh --dry-run` + QQQ 단건) | SPY·QQQ 각 100거래일 응답, 마지막 2026-11-03. DB 저장 미검증 |
 | KRX Open API (임시 스크립트) | 이용 승인 후 KOSPI·KOSDAQ 일별시세 200 응답. 승인 전 401. 어댑터 미구현. 상세 `docs/DATA_SOURCES.md` |
 | GDELT (`pipeline --once --dry-run`) | **0건** (rate limit 2, fetch failed 3), curl 단건 429 |
-| Supabase · AI | 키 미입력으로 미검증. AI 키는 대기 중(`AI_MODE=off`) |
+| Supabase 키 | publishable 키로 `/auth/v1/settings` 200(이메일 로그인 켜짐), secret 키로 REST 조회 시 404 `PGRST205`(키 인정, 표 없음; 틀린 키는 401). 마이그레이션 미적용 |
+| AI | 키 대기 중(`AI_MODE=off`, 모델 설정 `claude-haiku-5-5`) |
 
 ---
 
