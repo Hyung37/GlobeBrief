@@ -38,6 +38,10 @@ def default_provider_factory(settings: Settings) -> LLMProvider:
         from .providers.anthropic_provider import AnthropicProvider
 
         return AnthropicProvider(api_key=settings.api_key, model=settings.model)
+    if settings.provider == "gemini" and settings.api_key:
+        from .providers.gemini_provider import GeminiProvider
+
+        return GeminiProvider(api_key=settings.api_key, model=settings.model)
     raise RuntimeError("provider not configured")
 
 

@@ -1,3 +1,23 @@
+# STATUS — 2026-11-11
+
+## 2026-11-11 확인
+
+| 검사 | 결과 |
+| --- | --- |
+| Supabase | 11/4 이후 사용이 없어 일시정지(DNS ENOTFOUND) → 대시보드에서 복구, 43초 뒤 응답. 데이터 그대로(국가 174, 엔티티 12, 종목 4, 시세 402, 관심 4). 무료 플랜은 7일 미사용 시 다시 정지됨 → 매일 배치가 돌면 해소 |
+| DB 직접 접속 | 사용자가 DB 비밀번호 재설정 후 `.env.local` 값은 아직 이전 값 → 28P01(비밀번호 불일치). 갱신 필요 |
+| GDELT dry-run | **처음으로 실제 기사 수집**: 46건(고유 42, 모두 영어). 한국어 쿼리 2개·JP 2개는 rate limit. 11/9 같은 회선(LG U+)에서는 단건도 429 → 네트워크 고정 문제가 아니라 GDELT 측 간헐 제한으로 판단 |
+| KRX | 11/05, 11/10 일별시세 응답 정상(11/10 코스피 5239.13). 08:00 공개 시각은 여전히 미확인 |
+| AI 제공처 | **Gemini 무료 등급으로 변경**(ADR 0001 개정; 학교 Claude 크레딧 요청 중, 승인되면 `AI_PROVIDER=anthropic`로 전환 가능). `GeminiProvider`(google-genai 3.1.0) 추가, 테스트 17개 먼저 작성 후 구현 |
+| Gemini 실제 호출 | 단건 1.6초 응답. 실제 GDELT 기사 제목(엔비디아)으로 `/v1/analyze-article` 200, **validation passed**, 한국어 요약 생성, 삼성전자는 근거 부족으로 연결 안 함. 입력 2,215·출력 1,033 토큰 |
+| 실제 뉴스 수집(live) | 로컬 AI 서비스(Gemini) + `pipeline --once --suppress-notifications`: 기사 32건 저장, 20건 분석 → 13건 성공, 7건 재시도 대기(그중 `NUMBER_NOT_IN_SOURCE` 등 검증 실패 포함), 피드 2건 생성. GDELT 쿼리 일부는 여전히 rate limit·fetch failed |
+| 예측 기록 | `predictions` 표(마이그레이션 `20261111000000_predictions.sql`) 적용. DB 트리거 검사: 예측 칸 수정 거부·채점 칸 허용, `before_open`/`created_at`은 클라이언트 값 무시하고 DB 시계로 기록. `app/predict.py` + 테스트 18개(먼저 작성). **첫 실제 예측 저장: 2026-11-11 미국 SPY 46%·QQQ 45%(둘 다 하락), before_open=true, 뉴스 32건 참고.** 단 주가는 11/3까지 입력(갱신 중단 상태였음) |
+| 시세 갱신 | 4종목 11/10까지 채움(KRX 5거래일, Alpha Vantage 100거래일 재조회) |
+| 자동 실행 | `predictions.yml` 추가(07:20·21:30 KST, 갱신→채점→뉴스→예측, AI 서비스는 작업 안에서 실행), 뉴스 수집 15분 → 8시간 간격, `markets.yml`은 수동 전용. 저장소가 비공개라 Actions 무료 2,000분/월 한도 고려. **Secrets 미등록이라 아직 미실행** |
+| 검사 묶음 | `services/ai` pytest 121개, `npm run test` 103개, `tsc --noEmit` 통과. 워크플로 YAML 문법 검사 통과 |
+
+---
+
 # STATUS — 2026-11-04
 
 > 11/4 작업을 쉽게 정리한 글과 직접 확인하는 방법: [작업정리_2026-11-04.md](작업정리_2026-11-04.md)
@@ -12,7 +32,7 @@
 | Alpha Vantage | 미국 주가 (SPY·QQQ) | `.env.local`: `MARKET_API_KEY` | ✅ 100일치 받아짐 (11/3 SPY 754.35, QQQ 685.28) |
 | KRX Open API | 한국 지수 (코스피·코스닥) | `.env.local`: `KRX_API_KEY` | ✅ 받아짐 (11/3 코스피 5,648.79, 코스닥 704.39). 이용 기간 2027/02/03까지. **연결 코드 완성, 4종목 시세 DB 저장 완료(11/4)** |
 | GDELT | 해외 뉴스 | 키 없음 | ❌ 요청 제한. 학교 네트워크 탓으로 추정 → 11/4 저녁 집 와이파이로 재시험 |
-| AI (Anthropic) | 기사 요약·분석 | `services/ai/.env`: `AI_API_KEY` | ⏸ 비어 있음. 교수님께 학교 크레딧 문의 중. 지금은 꺼짐(`AI_MODE=off`), 모델은 가장 저렴한 Haiku |
+| AI (**Gemini 무료**, 11/11 결정) | 기사 요약·분석, 주가 예측 | `services/ai/.env`: `AI_API_KEY` (Google AI Studio 키), `AI_PROVIDER=gemini` | ⏸ 연결 코드 완성(11/11), **키 대기**. 지금은 꺼짐(`AI_MODE=off`). [ADR 0001](adr/0001-ai-provider.md) |
 
 **다음 할 일**
 

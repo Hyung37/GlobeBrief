@@ -1,0 +1,79 @@
+name: Predictions
+# Next-session direction forecasts (docs/adr/0004-next-day-prediction.md).
+# 22:20 UTC Sun–Thu = 07:20 KST Mon–Fri → Korean forecast (KOSPI·KOSDAQ, open 09:00 KST)
+# 12:30 UTC Mon–Fri = 21:30 KST        → US forecast (SPY·QQQ, open 09:30 ET)
+# GitHub may delay scheduled runs; a forecast stored after the open is kept but marked
+# before_open=false by the database and excluded from accuracy.
+# Each run: refresh closes → score past forecasts → collect news → forecast.
+on:
+  schedule:
+    - cron: "20 22 * * 0-4"
+    - cron: "30 12 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      market:
+        description: "Market to forecast"
+        type: choice
+        options: [KR, US]
+        required: true
+
+concurrency:
+  group: predictions
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MARKET: ${{ github.event_name == 'workflow_dispatch' && inputs.market || (github.event.schedule == '20 22 * * 0-4' && 'KR' || 'US') }}
+      DATA_MODE: live
+      NEXT_PUBLIC_DATA_MODE: live
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      MARKET_API_KEY: ${{ secrets.MARKET_API_KEY }}
+      KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
+      AI_PROVIDER: gemini
+      AI_MODEL: gemini-3.5-flash-lite
+      AI_API_KEY: ${{ secrets.AI_API_KEY }}
+      AI_SERVICE_URL: http://127.0.0.1:8000
+      NEWS_PROVIDER: gdelt
+      AI_MAX_ARTICLES_PER_RUN: 20
+      AI_MAX_ARTICLES_PER_DAY: 100
+      AI_DAILY_TOKEN_BUDGET: 100000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: services/ai/requirements.txt
+      - run: pip install -r services/ai/requirements.txt
+
+      - name: Refresh closes
+        run: npm run markets:refresh
+        continue-on-error: true
+
+      - name: Score past forecasts
+        working-directory: services/ai
+        run: python -m app.predict score
+        continue-on-error: true
+
+      - name: Collect news (AI service runs inside this job)
+        continue-on-error: true
+        run: |
+          token="$(openssl rand -hex 32)"
+          echo "::add-mask::$token"
+          export AI_SERVICE_TOKEN="$token"
+          (cd services/ai && AI_MODE=provider nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/ai.log 2>&1 &)
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/ready > /dev/null && break; sleep 1; done
+          npm run pipeline -- --once
+
+      - name: Forecast
+        working-directory: services/ai
+        run: python -m app.predict predict --market "$MARKET"

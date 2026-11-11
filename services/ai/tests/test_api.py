@@ -101,6 +101,25 @@ def test_default_factory_builds_anthropic_provider(monkeypatch):
     assert provider.model == "claude-sonnet-5-5"
 
 
+def test_default_factory_builds_gemini_provider_with_free_tier_default(monkeypatch):
+    from app.config import get_settings
+    from app.main import default_provider_factory
+    from app.providers.gemini_provider import GeminiProvider
+
+    monkeypatch.setenv("AI_PROVIDER", "gemini")
+    settings = get_settings()
+    assert settings.readiness_checks()["provider"] is True
+    provider = default_provider_factory(settings)
+    assert isinstance(provider, GeminiProvider)
+    assert provider.model == "gemini-3.5-flash-lite"
+
+
+def test_gemini_ready_endpoint(make_client, monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "gemini")
+    res = make_client().get("/ready")
+    assert res.status_code == 200, res.text
+
+
 # ---- input limits -----------------------------------------------------------------------
 
 

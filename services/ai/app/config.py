@@ -8,9 +8,9 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_MODELS = {"anthropic": "claude-sonnet-5-5", "gemini": "gemini-3.5-flash-lite"}
 DEFAULT_DAILY_TOKEN_BUDGET = 100_000
-SUPPORTED_PROVIDERS = frozenset({"anthropic"})
+SUPPORTED_PROVIDERS = frozenset(DEFAULT_MODELS)
 
 
 @dataclass(frozen=True)
@@ -60,10 +60,11 @@ def _budget() -> int | None:
 
 
 def get_settings() -> Settings:
+    provider = (_clean("AI_PROVIDER") or "anthropic").lower()
     return Settings(
         mode=(_clean("AI_MODE") or "off").lower(),
-        provider=(_clean("AI_PROVIDER") or "anthropic").lower(),
-        model=_clean("AI_MODEL") or DEFAULT_MODEL,
+        provider=provider,
+        model=_clean("AI_MODEL") or DEFAULT_MODELS.get(provider, ""),
         api_key=_clean("AI_API_KEY"),
         service_token=_clean("AI_SERVICE_TOKEN"),
         daily_token_budget=_budget(),

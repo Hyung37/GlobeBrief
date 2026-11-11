@@ -1,8 +1,11 @@
 name: News pipeline
-# Best-effort 15-minute schedule. GitHub may delay scheduled runs; alerts are not real-time guarantees.
+# Every 8 hours (plus the two Predictions runs, which also collect news). The repository is
+# private, so Actions minutes are limited (2,000/month on GitHub Free); a 15-minute schedule
+# would use them up in about a week. GitHub may delay scheduled runs; alerts are not real-time.
+# The AI service runs inside the job (no deployed server needed before 12/8).
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "45 */8 * * *"
   workflow_dispatch:
     inputs:
       suppress_notifications:
@@ -23,8 +26,10 @@ jobs:
       NEXT_PUBLIC_DATA_MODE: live
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      AI_SERVICE_URL: ${{ secrets.AI_SERVICE_URL }}
-      AI_SERVICE_TOKEN: ${{ secrets.AI_SERVICE_TOKEN }}
+      AI_PROVIDER: gemini
+      AI_MODEL: gemini-3.5-flash-lite
+      AI_API_KEY: ${{ secrets.AI_API_KEY }}
+      AI_SERVICE_URL: http://127.0.0.1:8000
       NEWS_PROVIDER: gdelt
       AI_MAX_ARTICLES_PER_RUN: 20
       AI_MAX_ARTICLES_PER_DAY: 100
@@ -36,4 +41,17 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run pipeline -- --once ${{ inputs.suppress_notifications && '--suppress-notifications' || '' }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: services/ai/requirements.txt
+      - run: pip install -r services/ai/requirements.txt
+      - name: Collect and analyze news
+        run: |
+          token="$(openssl rand -hex 32)"
+          echo "::add-mask::$token"
+          export AI_SERVICE_TOKEN="$token"
+          (cd services/ai && AI_MODE=provider nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/ai.log 2>&1 &)
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/ready > /dev/null && break; sleep 1; done
+          npm run pipeline -- --once ${{ inputs.suppress_notifications && '--suppress-notifications' || '' }}
