@@ -4,7 +4,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { logout, toast, useAccount, useToast } from "@/lib/client/account";
+import { GENDERS } from "@/lib/auth/rules";
 import { useApp } from "../providers/AppProvider";
+import { Meta } from "../shared/ui";
 import { Flag } from "../shared/Flag";
 import { stockHref } from "./market";
 import { SearchBox } from "./Search";
@@ -67,7 +69,7 @@ function DemoBadge() {
         <div role="dialog" aria-label="시연 데이터 안내" className="absolute right-0 top-12 z-50 w-72 rounded-2xl border border-line bg-white p-4 text-sm shadow-panel">
           <p className="font-bold">시연 모드입니다</p>
           <p className="mt-1 text-ink-2">
-            실제 뉴스 수집이 연결되기 전이라 뉴스·피드·알림·AI 브리핑은 준비 중입니다. 가상 기사는 보여주지 않습니다. 시장 시세는 KRX·Alpha Vantage의 실제 일별 종가이고, 관심 목록은 이 브라우저에만 저장됩니다.
+            실제 뉴스 수집이 연결되기 전이라 뉴스·피드·알림·AI 브리핑은 준비 중입니다. 가상 기사는 보여주지 않습니다. 시장 시세는 KRX·Alpha Vantage의 실제 일별 종가입니다. 로그인·관심 설정은 실제 계정 저장소(Supabase)가 연결된 뒤 사용할 수 있습니다.
           </p>
           <div className="mt-3 flex gap-3 text-xs font-semibold">
             <Link href="/feed" onClick={() => setOpen(false)} className="text-accent">관심 피드</Link>
@@ -79,7 +81,7 @@ function DemoBadge() {
   );
 }
 
-/** 로그인 전: 로그인·회원가입 버튼 / 로그인 후: 이메일 첫 글자 + 메뉴 */
+/** 로그인 전: 로그인·회원가입 버튼 / 로그인 후: 아이디 첫 글자 + 메뉴 */
 function AccountMenu() {
   const acc = useAccount();
   const router = useRouter();
@@ -100,7 +102,6 @@ function AccountMenu() {
   }, [open]);
 
   if (acc.status === "loading") return <div className="skeleton ml-1 h-10 w-10 rounded-full" />;
-  if (acc.user?.demo) return <DemoBadge />;
   if (!acc.user) {
     const next = pathname === "/login" || pathname === "/signup" ? "" : `?next=${encodeURIComponent(pathname)}`;
     return (
@@ -120,15 +121,16 @@ function AccountMenu() {
       <button
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        aria-label={`내 계정 (${u.label})`}
+        aria-label={`내 계정 (${u.username})`}
         className="grid h-10 w-10 place-items-center rounded-full bg-accent text-sm font-extrabold text-white ring-2 ring-white hover:bg-accent/90"
       >
-        {u.label[0].toUpperCase()}
+        {u.username[0].toUpperCase()}
       </button>
       {open && (
         <div className="absolute right-0 top-12 z-50 w-60 rounded-2xl border border-line bg-white p-2 shadow-panel">
           <div className="px-3 py-2">
-            <p className="truncate font-extrabold">{u.label}</p>
+            <p className="truncate font-extrabold">{u.username}</p>
+            <Meta className="text-xs text-muted" items={[u.birthDate, u.age != null && `만 ${u.age}세`, u.gender && GENDERS[u.gender]]} />
           </div>
           <Link href="/interests" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-semibold hover:bg-soft">
             내 관심 ({acc.countries.length + acc.stocks.length})
@@ -160,7 +162,7 @@ export function TopBar() {
   const pathname = usePathname();
   const router = useRouter();
   const notice = useToast();
-  const { unread, lang } = useApp();
+  const { unread, lang, mode } = useApp();
   const active = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   // 검색은 이동만 한다 — 관심 등록은 검색 결과·상세 화면의 ☆로
@@ -212,6 +214,7 @@ export function TopBar() {
               <Flag code={lang === "en" ? "US" : "KR"} className="h-4 w-6" />
               {lang === "en" ? "English" : "한국어"}
             </Link>
+            {mode === "demo" && <DemoBadge />}
             <AccountMenu />
           </div>
         </div>

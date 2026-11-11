@@ -50,10 +50,11 @@ cd services/ai && python -m venv .venv && .venv/Scripts/pip install -r requireme
 | --- | --- | --- | --- |
 | `DATA_MODE`, `NEXT_PUBLIC_DATA_MODE` | — (둘이 다르면 시작 실패) | 웹·Worker | 모두 |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase 프로젝트 설정 → API | 웹 | live |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → API (secret) | Worker만 | live |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → API (secret) | Worker + 회원가입 API(서버 전용, 브라우저로 안 보냄) | live |
 | `AI_SERVICE_URL`, `AI_SERVICE_TOKEN` | AI 서비스 배포 주소 / 임의 생성 비밀 | Worker (+AI) | live + AI |
 | `AI_MODE`, `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY` | Anthropic Console | AI 서비스 | live + AI |
-| `MARKET_API_KEY` | Alpha Vantage | Worker | live 시장 |
+| `ALPHA_VANTAGE_API_KEY` | Alpha Vantage (미국 지수 ETF·종목, 원/달러) | Worker·서버 API | 시장 |
+| `KRX_API_KEY` | KRX Open API (코스피·코스닥, 한국 종목. API별 이용 신청) | Worker·서버 API | 시장 |
 
 절차는 [docs/RUNBOOK.md](docs/RUNBOOK.md).
 

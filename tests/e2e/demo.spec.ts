@@ -12,7 +12,7 @@ const card = (page: Page, name: string) => page.getByRole("region", { name: `${n
 
 test.describe("demo mode (실제 데이터 연결 전: 가상 콘텐츠 없음)", () => {
   test("demo badge is always visible (SC-06)", async ({ page }) => {
-    for (const path of ["/", "/feed", "/notifications", "/market", "/news", "/interests"]) {
+    for (const path of ["/", "/feed", "/notifications", "/market", "/news", "/interests", "/login", "/signup"]) {
       await page.goto(path);
       await expect(page.getByRole("button", { name: "시연 데이터 안내" })).toBeVisible();
     }
@@ -65,19 +65,16 @@ test.describe("demo mode (실제 데이터 연결 전: 가상 콘텐츠 없음)"
     await expect(card(page, "미국").getByRole("heading", { level: 2, name: "미국" })).toBeVisible();
   });
 
-  test("news alert targets: follow Samsung, persists in this browser (feed stays 준비 중)", async ({ page }) => {
+  test("interests need a login: /interests shows the login prompt, not the catalog", async ({ page }) => {
     await page.goto("/interests");
-    await page.getByLabel("관심 대상 검색").fill("Samsung Electronics");
-    await page.locator("li", { hasText: "삼성전자" }).getByRole("button", { name: "등록" }).click();
-    await expect(page.getByRole("heading", { name: /내 알림 대상/ })).toContainText("1/10");
-    await page.reload();
-    await expect(page.getByRole("heading", { name: /내 알림 대상/ })).toContainText("1/10");
-    await page.goto("/feed");
-    await expect(page.getByText("관심 피드 준비 중")).toBeVisible();
+    await expect(page.getByText("로그인이 필요합니다")).toBeVisible();
+    await expect(page.getByLabel("관심 대상 검색")).toHaveCount(0);
+    await page.getByRole("main").getByRole("link", { name: "회원가입" }).click();
+    await expect(page).toHaveURL(/\/signup/);
   });
 
   test("no horizontal overflow", async ({ page }) => {
-    for (const path of ["/?country=KR", "/interests", "/market", "/news", "/feed"]) {
+    for (const path of ["/?country=KR", "/interests", "/market", "/news", "/feed", "/signup"]) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path).toBe(true);
@@ -90,6 +87,13 @@ test.describe("API contract", () => {
     const r = await request.get("/api/me/interests");
     expect(r.status()).toBe(409);
     expect((await r.json()).error.code).toBe("DEMO_MODE");
+    const me = await (await request.get("/api/auth/me")).json();
+    expect(me.data.user).toBeNull();
+    for (const path of ["/api/auth/signup", "/api/auth/login"]) {
+      const res = await request.post(path, { data: { username: "hong_gd", password: "pass1234", birthDate: "2000-01-01", gender: "unknown" } });
+      expect(res.status(), path).toBe(409);
+      expect((await res.json()).error.code).toBe("DEMO_MODE");
+    }
     const w = await request.get("/api/me/watchlist");
     expect(w.status()).toBe(409);
     expect((await w.json()).error.code).toBe("DEMO_MODE");
@@ -121,16 +125,32 @@ test.describe("design 2026-11-11 (globe-test)", () => {
     await expect(news.getByText("뉴스 준비 중")).toBeVisible();
   });
 
-  test("country star: demo watchlist shows in the side panel and survives reload", async ({ page }) => {
+  test("country star before login sends the user to the login page and saves nothing", async ({ page }) => {
     await page.goto("/?country=DE");
     await card(page, "독일").getByRole("button", { name: "독일 관심 국가 등록" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "독일을 관심 국가에 추가했습니다" })).toBeVisible();
-    const side = page.getByRole("complementary", { name: "브리핑과 시장" });
-    await expect(side.getByRole("button", { name: "독일" })).toBeVisible();
-    await page.reload();
-    await expect(page.getByRole("complementary", { name: "브리핑과 시장" }).getByRole("button", { name: "독일" })).toBeVisible();
-    await card(page, "독일").getByRole("button", { name: "독일 관심 국가 해제" }).click();
-    await expect(side.getByRole("button", { name: "독일" })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/login\?next=/);
+    await expect(page.getByText("관심 국가 등록은 로그인 후 사용할 수 있습니다")).toBeVisible();
+    await page.goto("/?country=DE");
+    await expect(card(page, "독일").getByRole("button", { name: "독일 관심 국가 등록" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("signup form: id·password·birth date·gender (알 수 없음), live validation and age; submit disabled in demo", async ({ page }) => {
+    await page.goto("/signup");
+    await expect(page.getByRole("heading", { level: 1, name: "회원가입" })).toBeVisible();
+    await expect(page.getByRole("note")).toContainText("시연 모드에는 로그인이 없습니다");
+    await page.getByLabel("아이디").fill("ab");
+    await page.getByLabel("아이디").blur();
+    await expect(page.getByText(/아이디는 영문 소문자로 시작하는/)).toBeVisible();
+    await page.getByLabel("생년월일").fill("2000-01-15");
+    await expect(page.getByText(/만 \d+세/)).toBeVisible();
+    for (const g of ["남성", "여성", "알 수 없음"]) await expect(page.getByText(g, { exact: true })).toBeVisible();
+    await page.getByText("알 수 없음", { exact: true }).click();
+    await expect(page.getByRole("radio", { name: "알 수 없음" })).toBeChecked();
+    await expect(page.getByRole("button", { name: "가입하기" })).toBeDisabled();
+    await page.goto("/login");
+    await expect(page.getByLabel("아이디")).toBeVisible();
+    await expect(page.getByLabel("비밀번호")).toBeVisible();
+    await expect(page.getByRole("button", { name: "로그인" })).toBeDisabled();
   });
 
   test("market: tiles say why there is no value instead of showing a number", async ({ page }) => {

@@ -17,6 +17,11 @@
 | 검사 묶음 | `services/ai` pytest 121개, `npm run test` 103개, `tsc --noEmit` 통과. 워크플로 YAML 문법 검사 통과 |
 | 디자인 이식 (globe-test) | 브랜치 `design/globe-test-port`. `Hyung37/globe-test`의 `web/` 시안(헤더·3단 홈·국가 카드·시장·종목 상세·관심)을 옮기고 시세 기능(`lib/quotes`, `/api/quotes/*`: 지수·환율·한국/미국 개별 종목·검색) 추가. 로그인은 Supabase 유지(그쪽 SQLite 로그인 미이식). 관심 국가·종목 = 새 `watchlist_items` 표+RLS(마이그레이션 `20261111120000_watchlist.sql`, **실제 DB 미적용**), 권한·규칙 테스트 먼저 작성. ADR 0003 3차 개정, DATA_SOURCES "화면 시세" 절 |
 | 가상 콘텐츠 제거 | 화면에서 가상 기사·관계·시세·시연 알림 제거 → 시연 모드의 뉴스·피드·알림·AI 칸은 "준비 중". `fixtures/demo`는 단위 테스트·파이프라인 시험 실행용으로만 남김 |
+| 키 이름 변경 | 증시 키를 제공처 이름으로 통일: `MARKET_API_KEY` → **`ALPHA_VANTAGE_API_KEY`** (KRX는 `KRX_API_KEY` 그대로). 코드·워크플로·문서 전부. 각자 `.env.local`과 GitHub Secrets 이름도 바꿔야 함 |
+| 로그인·회원가입 | 아이디·비밀번호·생년월일·성별(남성/여성/알 수 없음). Supabase Auth 사용: 아이디 → 내부 주소 `아이디@users.globebrief.invalid`(메일 안 보냄), 계정은 `/api/auth/signup`이 service role로 생성(이메일 확인 생략) 후 바로 로그인. 생년월일·성별은 `profiles`(마이그레이션 `20261111130000_profile_signup.sql`, **실제 DB 미적용**), 사용자는 수정 불가. 만 나이는 저장 안 하고 계산. `/api/auth/{signup,login,logout,me}`, 같은 출처 JSON만. 규칙·권한 테스트 먼저 작성(`auth-rules.test.ts`, `grants.test.ts`) |
+| 관심은 로그인 후 | 관심 국가·종목 ☆와 뉴스 알림 대상 모두 로그인 필요(로그인 전 ☆ → 로그인 화면). 시연 모드는 로그인이 없어 관심 설정 불가, 로그인·가입 양식은 보이되 제출 막힘. **Supabase 연결 상태에서 가입·로그인 실제 동작은 미확인**(이 PC에 Supabase 키 없음) |
+| 원/달러 환율 수정 | 원인: Alpha Vantage 호출 기록(`data/av-usage.json`)을 쓸 때 `data/` 폴더가 없으면 실패 → 받은 응답까지 버리고 30분간 같은 오류 반복. `lib/quotes/us.mjs`에서 폴더를 먼저 만들도록 수정. 확인: 빈 폴더에서 실제 키로 USD/KRW 11/10 1,342.15(+0.15%), 실행 중 개발 서버(3001) `/api/quotes/item?id=FX:USDKRW` 정상(20거래일). Alpha Vantage 2회 사용 |
+| 검사 (11/11 밤) | tsc·eslint 0 오류, vitest 121개, e2e 28개 통과 |
 | 검사 (11/11 저녁) | tsc·eslint 0 오류, vitest 111개(PowerShell), e2e 26개(데스크톱·360px) 통과. 1440px·390px 스크린샷 확인. **실제 키로 화면 시세 확인은 미실시**(`.env.local` 없음) |
 | 화면을 DATA_SOURCES.md에 맞춤 | ① 분석 전이라 GDELT 쿼리 국가로만 분류된 기사(`article_countries.source='source_query'`)에 "국가 임시 분류 (검색어 기준)" 칩 표시 ② 시세 제공처를 내부 ID(`krx`·`alphavantage`) 대신 "KRX Open API"·"Alpha Vantage"로 표시 ③ 시연 시장 데이터를 live 구성과 같게 4종목(코스피·코스닥·SPY·QQQ)으로 줄임. 일본(닛케이·도요타)과 개별 종목(삼성전자·SK하이닉스·현대차·엔비디아) 예시 시세 제거 → 시연에서도 일본은 "시장 데이터 미지원", 기사 상세에 종목 차트 없음(live와 동일). typecheck·lint, vitest 103개, `next build`, e2e 24개 통과. (vitest는 Git Bash에서 실행하면 `reading 'config'` 오류로 전부 실패 → PowerShell에서 실행) |
 
@@ -33,7 +38,7 @@
 | 서비스 | 용도 | 넣는 칸 | 상태 |
 | --- | --- | --- | --- |
 | Supabase | DB·로그인 | `.env.local`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (+ 관리용 `SUPABASE_DB_URL`, `SUPABASE_DB_PASSWORD`) | ✅ **DB 표·권한·기본 데이터 생성 완료(11/4).** 로그인 → 관심 등록 → 새로고침 유지, 두 계정 분리 확인 |
-| Alpha Vantage | 미국 주가 (SPY·QQQ) | `.env.local`: `MARKET_API_KEY` | ✅ 100일치 받아짐 (11/3 SPY 754.35, QQQ 685.28) |
+| Alpha Vantage | 미국 주가 (SPY·QQQ) | `.env.local`: `ALPHA_VANTAGE_API_KEY` | ✅ 100일치 받아짐 (11/3 SPY 754.35, QQQ 685.28) |
 | KRX Open API | 한국 지수 (코스피·코스닥) | `.env.local`: `KRX_API_KEY` | ✅ 받아짐 (11/3 코스피 5,648.79, 코스닥 704.39). 이용 기간 2027/02/03까지. **연결 코드 완성, 4종목 시세 DB 저장 완료(11/4)** |
 | GDELT | 해외 뉴스 | 키 없음 | ❌ 요청 제한. 학교 네트워크 탓으로 추정 → 11/4 저녁 집 와이파이로 재시험 |
 | AI (**Gemini 무료**, 11/11 결정) | 기사 요약·분석, 주가 예측 | `services/ai/.env`: `AI_API_KEY` (Google AI Studio 키), `AI_PROVIDER=gemini` | ⏸ 연결 코드 완성(11/11), **키 대기**. 지금은 꺼짐(`AI_MODE=off`). [ADR 0001](adr/0001-ai-provider.md) |

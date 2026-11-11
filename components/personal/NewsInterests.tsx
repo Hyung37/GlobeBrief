@@ -5,6 +5,7 @@ import type { EntityType } from "@/lib/contracts/ai";
 import { MAX_INTERESTS_PER_USER, type Entity, type Interest } from "@/lib/contracts/domain";
 import { apiFetch } from "@/lib/client/api";
 import { useApp } from "@/components/providers/AppProvider";
+import { useAccount } from "@/lib/client/account";
 import { Gate } from "@/components/personal/Gate";
 import { StateBox } from "@/components/shared/ui";
 import type { InterestSettings } from "@/lib/client/personal";
@@ -164,6 +165,8 @@ function InterestsInner() {
 
 /** 뉴스 알림 대상 (엔티티 기반 interests). 관심 국가·종목(워치리스트)과 별개로 피드·알림을 만든다. */
 export function NewsInterests() {
+  const me = useAccount();
+  if (!me.signedIn) return null; // 로그인 전에는 위 관심 설정 칸이 로그인 안내를 보여준다
   return (
     <section aria-labelledby="news-interests" className="rounded-3xl bg-white p-5 shadow-card">
       <h2 id="news-interests" className="text-xl font-extrabold">뉴스 알림 대상</h2>

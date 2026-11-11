@@ -70,7 +70,7 @@ Alpha Vantage의 한국 지수 지원은 확인되지 않았다.
 
 ## 화면 시세 (2026-11-11, globe-test 이식) — `lib/quotes/`
 
-예측·채점용 DB 시세(`market_bars`, `npm run markets:refresh`)와 별개로, 화면은 서버에서 직접 받아 보여준다. 키는 서버 전용(`KRX_API_KEY`, `MARKET_API_KEY`), 실패하면 오류를 그대로 표시하고 값을 지어내지 않는다.
+예측·채점용 DB 시세(`market_bars`, `npm run markets:refresh`)와 별개로, 화면은 서버에서 직접 받아 보여준다. 키는 서버 전용(`KRX_API_KEY`, `ALPHA_VANTAGE_API_KEY`), 실패하면 오류를 그대로 표시하고 값을 지어내지 않는다.
 
 | 항목 | 출처 | 비고 |
 | --- | --- | --- |

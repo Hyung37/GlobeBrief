@@ -18,7 +18,7 @@ export function InterestsPage() {
     return (
       <section className="mx-auto max-w-xl rounded-3xl bg-white p-6 text-center shadow-card">
         <h1 className="text-2xl font-extrabold">관심 설정</h1>
-        <Pending className="mt-4" title="로그인이 필요합니다">관심 국가와 관심 종목은 계정에 저장됩니다. 로그인하면 어느 브라우저에서든 같은 목록을 볼 수 있습니다.</Pending>
+        <Pending className="mt-4" title="로그인이 필요합니다">관심 국가·관심 종목과 뉴스 알림 대상은 로그인한 뒤 설정할 수 있고, 계정에 저장됩니다.</Pending>
         <div className="mt-5 flex justify-center gap-2">
           <Link href="/login?next=%2Finterests" className="rounded-full px-5 py-2.5 text-sm font-bold ring-1 ring-line hover:bg-soft">
             로그인
@@ -35,7 +35,7 @@ export function InterestsPage() {
       <div>
         <h1 className="text-2xl font-extrabold">관심 설정</h1>
         <p className="text-sm text-muted">
-          {me.user.demo ? "시연 모드: 이 브라우저에만 저장됩니다." : <><b className="text-ink-2">{me.user.label}</b> 계정에 저장됩니다.</>} 검색은 이동만 하고, ☆를 눌러야 등록됩니다.
+          <b className="text-ink-2">{me.user.username}</b> 계정에 저장됩니다. 검색은 이동만 하고, ☆를 눌러야 등록됩니다.
         </p>
       </div>
 

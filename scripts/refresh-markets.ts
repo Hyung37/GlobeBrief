@@ -4,8 +4,8 @@
  *   npm run markets:refresh -- --dry-run   # fetch a few recent closes per seeded target; no DB writes
  *   npm run markets:refresh                # live: upsert market_bars for supported instruments
  *
- * Providers: alphavantage (SPY·QQQ, MARKET_API_KEY) and krx (KOSPI·KOSDAQ, KRX_API_KEY).
- * Env: MARKET_API_KEY, KRX_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
+ * Providers: alphavantage (SPY·QQQ, ALPHA_VANTAGE_API_KEY) and krx (KOSPI·KOSDAQ, KRX_API_KEY).
+ * Env: ALPHA_VANTAGE_API_KEY, KRX_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
  * On provider failure existing bars are kept untouched (never zero or fake values).
  */
 import { createClient } from "@supabase/supabase-js";
@@ -35,8 +35,8 @@ const todayIn = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz,
 async function fetchBars(t: Target, lastStored: string | null): Promise<Bar[]> {
   if (t.price_basis !== "close_unadjusted") throw new Error("instrument basis mismatch (providers return unadjusted closes)");
   if (t.provider === "alphavantage") {
-    const key = process.env.MARKET_API_KEY;
-    if (!key) throw new Error("missing MARKET_API_KEY");
+    const key = process.env.ALPHA_VANTAGE_API_KEY;
+    if (!key) throw new Error("missing ALPHA_VANTAGE_API_KEY");
     return fetchDailyCloses(t.provider_symbol, key);
   }
   if (t.provider === "krx") {

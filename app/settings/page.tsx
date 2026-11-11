@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import type { ServiceStatus } from "@/lib/contracts/domain";
 import { apiFetch } from "@/lib/client/api";
 import { formatDateTime, LANG_LABEL } from "@/lib/client/format";
-import { previewPersonalClient } from "@/lib/client/personal";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { useApp } from "@/components/providers/AppProvider";
 import { StateBox } from "@/components/shared/ui";
@@ -67,20 +66,7 @@ export default function SettingsPage() {
       <section className="flex flex-col gap-2 rounded-2xl bg-white p-5 text-sm shadow-[var(--shadow-card)]">
         <h2 className="font-bold">계정</h2>
         {mode === "demo" ? (
-          <>
-            <p className="text-muted">시연 모드에는 로그인이 없습니다. 관심 목록은 이 브라우저에만 저장됩니다.</p>
-            <button
-              onClick={() => {
-                if (confirm("이 브라우저에 저장된 관심 목록을 모두 지울까요?")) {
-                  previewPersonalClient.reset();
-                  location.reload();
-                }
-              }}
-              className="w-fit rounded-xl bg-white px-3.5 py-2 font-semibold ring-1 ring-line hover:bg-soft"
-            >
-              저장된 관심 목록 초기화
-            </button>
-          </>
+          <p className="text-muted">시연 모드에는 로그인이 없습니다. 로그인·회원가입과 관심 설정은 실제 계정 저장소(Supabase)가 연결된 뒤 사용할 수 있습니다.</p>
         ) : signedIn ? (
           <button
             onClick={async () => {

@@ -100,6 +100,14 @@ describe("table grants (Data API exposure)", () => {
     expect(own.every((x) => x.ownerOnly)).toBe(true);
   });
 
+  it("sign-up fields on profiles (username, birth date, gender) are never user-editable", () => {
+    const colGrants = [...sql.matchAll(/grant update \(([^)]*)\) on public\.profiles to [\w, ]+;/g)].map((m) => m[1]);
+    for (const cols of colGrants) for (const c of ["username", "birth_date", "gender"]) expect(cols, cols).not.toContain(c);
+    expect(sql).toMatch(/alter table public\.profiles add column username text/);
+    expect(sql).toMatch(/alter table public\.profiles add column birth_date date/);
+    expect(sql).toMatch(/alter table public\.profiles add column gender text/);
+  });
+
   it("authenticated writes only where an RLS policy allows that command", () => {
     for (const t of tables) {
       for (const cmd of ["insert", "update", "delete"]) {

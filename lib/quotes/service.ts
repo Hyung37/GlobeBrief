@@ -9,7 +9,7 @@ const krxKey = () => process.env.KRX_API_KEY?.trim() ?? "";
 /** QUOTES_OFFLINE=1: 외부 시세 API를 부르지 않는다 (E2E·오프라인 시연. TRD §14.2 "E2E는 외부 호출 없음") */
 const offline = () => process.env.QUOTES_OFFLINE === "1";
 const OFFLINE_ERROR = { message: "시세 조회를 끈 환경입니다 (QUOTES_OFFLINE=1)", hint: "" };
-const avKey = () => process.env.MARKET_API_KEY?.trim() ?? "";
+const avKey = () => process.env.ALPHA_VANTAGE_API_KEY?.trim() ?? "";
 
 /** 한국·미국 대표 지수와 환율 — 일정표의 예측 대상 4종목 + 원/달러 */
 export const BENCHMARKS: QuoteDef[] = [

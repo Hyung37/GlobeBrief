@@ -26,7 +26,7 @@ AI_MODE=provider AI_PROVIDER=anthropic AI_API_KEY=... AI_SERVICE_TOKEN=... \
 확인: `/api/status`의 mode=live, `/api/me/interests` 비로그인 401, 응답 헤더 `Cache-Control: private, no-store`.
 
 ## 5. 배치 (GitHub Actions)
-Secrets: `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `MARKET_API_KEY`, `KRX_API_KEY`, `AI_API_KEY` (Gemini). AI 서비스는 작업 안에서 띄우고 토큰도 실행마다 새로 만들므로 `AI_SERVICE_URL`·`AI_SERVICE_TOKEN` Secret은 필요 없다(배포 전까지).
+Secrets: `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALPHA_VANTAGE_API_KEY`, `KRX_API_KEY`, `AI_API_KEY` (Gemini). AI 서비스는 작업 안에서 띄우고 토큰도 실행마다 새로 만들므로 `AI_SERVICE_URL`·`AI_SERVICE_TOKEN` Secret은 필요 없다(배포 전까지).
 0. `Predictions` → workflow_dispatch(KR/US)로 한 번 돌려 `predictions` 행이 생기는지 확인. 예약: 07:20·21:30 KST 월–금.
 1. `News pipeline` → workflow_dispatch, `suppress_notifications=true` (최초 backfill은 알림 없이).
 2. 같은 작업 재실행 → `articles`, `notifications` 행 수가 늘지 않는지(멱등성) 확인.
