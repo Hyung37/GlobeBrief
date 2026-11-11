@@ -49,3 +49,6 @@ next-env.d.ts
 services/ai/.venv/
 __pycache__/
 .pytest_cache/
+
+# 시세 캐시 (lib/quotes: Alpha Vantage 응답·호출 횟수·미국 종목 목록)
+/data/

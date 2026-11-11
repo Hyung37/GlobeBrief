@@ -5,9 +5,9 @@ import type { Bar, Instrument } from "@/lib/contracts/domain";
 import type { HistoryRange } from "@/lib/repositories/types";
 import { useApi } from "@/lib/client/hooks";
 import { articleMarker } from "@/lib/market/timing";
-import { formatDateTime, formatPrice } from "@/lib/client/format";
+import { formatDateTime, formatPrice, providerLabel } from "@/lib/client/format";
 import { useApp } from "../providers/AppProvider";
-import { StateBox, SyntheticBadge } from "../shared/ui";
+import { Meta, StateBox, SyntheticBadge } from "../shared/ui";
 
 const RANGES: HistoryRange[] = ["1m", "3m", "1y"];
 
@@ -33,9 +33,15 @@ export function PriceChart({ instrumentId, articleAt }: { instrumentId: string; 
             {inst.name[lang]} <span className="text-sm text-muted">{inst.exchange}:{inst.symbol}</span>
           </p>
           {inst.note && <p className="text-xs text-warn">{inst.note[lang]}</p>}
-          <p className="text-xs text-muted">
-            일별 종가({inst.price_basis === "close_adjusted" ? "수정주가" : "비수정"}) · {inst.currency} · 거래소 시간대 {inst.exchange_timezone} · 제공: {inst.provider}
-          </p>
+          <Meta
+            className="text-xs text-muted"
+            items={[
+              `일별 종가(${inst.price_basis === "close_adjusted" ? "수정주가" : "비수정"})`,
+              inst.currency,
+              `거래소 시간대 ${inst.exchange_timezone}`,
+              `제공: ${providerLabel(inst.provider)}`,
+            ]}
+          />
         </div>
         <div className="flex items-center gap-1" role="group" aria-label="기간">
           {inst.is_synthetic && <SyntheticBadge />}
@@ -60,18 +66,18 @@ export function PriceChart({ instrumentId, articleAt }: { instrumentId: string; 
         <div className="mt-2 h-56 w-full">
           <ResponsiveContainer>
             <LineChart data={bars} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-              <CartesianGrid stroke="#e4eaf2" strokeDasharray="3 3" />
-              <XAxis dataKey="trading_date" tick={{ fill: "#6b7280", fontSize: 11 }} minTickGap={32} />
-              <YAxis domain={["auto", "auto"]} tick={{ fill: "#6b7280", fontSize: 11 }} width={64} tickFormatter={(v: number) => v.toLocaleString()} />
+              <CartesianGrid stroke="var(--color-line)" strokeDasharray="3 3" />
+              <XAxis dataKey="trading_date" tick={{ fill: "var(--color-muted)", fontSize: 11 }} minTickGap={32} />
+              <YAxis domain={["auto", "auto"]} tick={{ fill: "var(--color-muted)", fontSize: 11 }} width={64} tickFormatter={(v: number) => v.toLocaleString()} />
               <Tooltip
-                contentStyle={{ background: "#ffffff", border: "1px solid #e4eaf2", borderRadius: 10 }}
+                contentStyle={{ background: "var(--color-card)", border: "1px solid var(--color-line)", borderRadius: 10 }}
                 labelFormatter={(l) => `거래일 ${l}`}
                 formatter={(v) => [formatPrice(Number(v), inst.currency, lang), "종가"]}
               />
               {/* Daily data: no dots that would suggest intraday points. */}
-              <Line type="linear" dataKey="close" stroke="#1f6feb" dot={false} strokeWidth={1.6} isAnimationActive={false} />
+              <Line type="linear" dataKey="close" stroke="var(--color-accent)" dot={false} strokeWidth={1.6} isAnimationActive={false} />
               {marker?.kind === "on_bar" && (
-                <ReferenceLine x={marker.local_date} stroke="#b45309" strokeDasharray="4 3" label={{ value: "기사", fill: "#b45309", fontSize: 11, position: "top" }} />
+                <ReferenceLine x={marker.local_date} stroke="var(--color-warn)" strokeDasharray="4 3" label={{ value: "기사", fill: "var(--color-warn)", fontSize: 11, position: "top" }} />
               )}
             </LineChart>
           </ResponsiveContainer>
@@ -86,9 +92,9 @@ export function PriceChart({ instrumentId, articleAt }: { instrumentId: string; 
       {marker && (
         <p className="mt-1 text-xs text-warn">
           {marker.kind === "on_bar" &&
-            `기사 시점: 거래소 현지 ${marker.local_date}${marker.after_close ? " 장 마감 후 발표 — 해당일 종가에는 반영되지 않았을 수 있습니다." : " 거래일."}`}
+            `기사 시점: 거래소 현지 ${marker.local_date}${marker.after_close ? " 장 마감 후 발표. 해당일 종가에는 반영되지 않았을 수 있습니다." : " 거래일."}`}
           {marker.kind === "non_trading" &&
-            `기사 시점(${marker.local_date})은 휴장일/거래일 아님 — 표시하지 않음. 다음 거래일: ${marker.next_trading_date ?? "범위 밖"}.`}
+            `기사 시점(${marker.local_date})은 휴장일/거래일 아님. 표시하지 않음. 다음 거래일: ${marker.next_trading_date ?? "범위 밖"}.`}
           {marker.kind === "outside" && `기사 시점(${marker.local_date})이 차트 기간 ${marker.side === "before" ? "이전" : "이후"}이라 표시하지 않습니다.`}
           {marker.kind === "none" && (marker.reason === "no_published_at" ? "기사 발행 시각을 알 수 없어 차트에 표시하지 않습니다." : "")}
         </p>

@@ -19,7 +19,7 @@ export function Gate({ children }: { children: ReactNode }) {
     <>
       {mode === "demo" && (
         <p className="mb-4 rounded-xl bg-accent-soft px-4 py-2.5 text-sm text-demo">
-          예시 데이터 모드: 관심 목록·알림은 이 브라우저에만 저장되며 계정과 연결되지 않습니다.
+          시연 모드: 관심 목록은 이 브라우저에만 저장되며 계정과 연결되지 않습니다.
         </p>
       )}
       {children}

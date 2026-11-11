@@ -15,6 +15,10 @@
 | 시세 갱신 | 4종목 11/10까지 채움(KRX 5거래일, Alpha Vantage 100거래일 재조회) |
 | 자동 실행 | `predictions.yml` 추가(07:20·21:30 KST, 갱신→채점→뉴스→예측, AI 서비스는 작업 안에서 실행), 뉴스 수집 15분 → 8시간 간격, `markets.yml`은 수동 전용. 저장소가 비공개라 Actions 무료 2,000분/월 한도 고려. **Secrets 미등록이라 아직 미실행** |
 | 검사 묶음 | `services/ai` pytest 121개, `npm run test` 103개, `tsc --noEmit` 통과. 워크플로 YAML 문법 검사 통과 |
+| 디자인 이식 (globe-test) | 브랜치 `design/globe-test-port`. `Hyung37/globe-test`의 `web/` 시안(헤더·3단 홈·국가 카드·시장·종목 상세·관심)을 옮기고 시세 기능(`lib/quotes`, `/api/quotes/*`: 지수·환율·한국/미국 개별 종목·검색) 추가. 로그인은 Supabase 유지(그쪽 SQLite 로그인 미이식). 관심 국가·종목 = 새 `watchlist_items` 표+RLS(마이그레이션 `20261111120000_watchlist.sql`, **실제 DB 미적용**), 권한·규칙 테스트 먼저 작성. ADR 0003 3차 개정, DATA_SOURCES "화면 시세" 절 |
+| 가상 콘텐츠 제거 | 화면에서 가상 기사·관계·시세·시연 알림 제거 → 시연 모드의 뉴스·피드·알림·AI 칸은 "준비 중". `fixtures/demo`는 단위 테스트·파이프라인 시험 실행용으로만 남김 |
+| 검사 (11/11 저녁) | tsc·eslint 0 오류, vitest 111개(PowerShell), e2e 26개(데스크톱·360px) 통과. 1440px·390px 스크린샷 확인. **실제 키로 화면 시세 확인은 미실시**(`.env.local` 없음) |
+| 화면을 DATA_SOURCES.md에 맞춤 | ① 분석 전이라 GDELT 쿼리 국가로만 분류된 기사(`article_countries.source='source_query'`)에 "국가 임시 분류 (검색어 기준)" 칩 표시 ② 시세 제공처를 내부 ID(`krx`·`alphavantage`) 대신 "KRX Open API"·"Alpha Vantage"로 표시 ③ 시연 시장 데이터를 live 구성과 같게 4종목(코스피·코스닥·SPY·QQQ)으로 줄임. 일본(닛케이·도요타)과 개별 종목(삼성전자·SK하이닉스·현대차·엔비디아) 예시 시세 제거 → 시연에서도 일본은 "시장 데이터 미지원", 기사 상세에 종목 차트 없음(live와 동일). typecheck·lint, vitest 103개, `next build`, e2e 24개 통과. (vitest는 Git Bash에서 실행하면 `reading 'config'` 오류로 전부 실패 → PowerShell에서 실행) |
 
 ---
 

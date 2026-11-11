@@ -90,6 +90,16 @@ describe("table grants (Data API exposure)", () => {
     expect(p.has("delete")).toBe(true);
   });
 
+  it("users can add and remove their own watchlist items, never edit them", () => {
+    expect(ownerRead).toContain("watchlist_items");
+    const p = privsOf("authenticated", "watchlist_items");
+    expect([...p].sort()).toEqual(["delete", "insert", "select"]);
+    expect(privsOf("anon", "watchlist_items").size).toBe(0);
+    const own = policies.filter((x) => x.table === "watchlist_items");
+    expect(own.map((x) => x.cmd).sort()).toEqual(["delete", "insert", "select"]);
+    expect(own.every((x) => x.ownerOnly)).toBe(true);
+  });
+
   it("authenticated writes only where an RLS policy allows that command", () => {
     for (const t of tables) {
       for (const cmd of ["insert", "update", "delete"]) {

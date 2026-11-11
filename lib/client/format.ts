@@ -32,3 +32,13 @@ export function formatPrice(v: number, currency: string, lang: Lang): string {
 }
 
 export const LANG_LABEL: Record<Lang, string> = { ko: "한국어", en: "English" };
+
+/** Market data providers by their stored id (docs/DATA_SOURCES.md). Unknown ids are shown as-is. */
+const PROVIDER_LABEL: Record<string, string> = {
+  krx: "KRX Open API",
+  alphavantage: "Alpha Vantage",
+  "demo-synthetic": "시연용 가상 값",
+};
+export function providerLabel(id: string): string {
+  return PROVIDER_LABEL[id] ?? id;
+}

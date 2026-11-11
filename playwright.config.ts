@@ -20,6 +20,7 @@ export default defineConfig({
     url: `http://localhost:${PORT}/api/status`,
     timeout: 240_000,
     reuseExistingServer: !process.env.CI,
-    env: { DATA_MODE: "demo", NEXT_PUBLIC_DATA_MODE: "demo" },
+    // QUOTES_OFFLINE: 시세 화면도 KRX·Alpha Vantage를 부르지 않는다 (.env.local에 키가 있어도 한도를 쓰지 않게)
+    env: { DATA_MODE: "demo", NEXT_PUBLIC_DATA_MODE: "demo", QUOTES_OFFLINE: "1" },
   },
 });

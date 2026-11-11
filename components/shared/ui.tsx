@@ -8,13 +8,54 @@ import { Thumbnail } from "./Thumbnail";
 
 export type StateKind = "loading" | "empty" | "unsupported" | "delayed" | "pending" | "error";
 
-const STATE_STYLE: Record<Exclude<StateKind, "loading">, { icon: string; cls: string }> = {
-  empty: { icon: "○", cls: "bg-soft text-ink-2" },
-  unsupported: { icon: "⊘", cls: "bg-soft text-ink-2" },
-  delayed: { icon: "⏱", cls: "bg-warn-soft text-warn" },
-  pending: { icon: "…", cls: "bg-accent-soft text-accent" },
-  error: { icon: "!", cls: "bg-bad-soft text-bad" },
+/** 상태 아이콘 (24px 선 아이콘, 헤더 메뉴 아이콘과 같은 굵기) */
+const STATE_ICON: Record<Exclude<StateKind, "loading">, string> = {
+  empty: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z",
+  unsupported: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM6.5 6.5l11 11",
+  delayed: "M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 9v4l2.5 2M10 2h4",
+  pending: "M6 12h.01M12 12h.01M18 12h.01",
+  error: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 8v5M12 16h.01",
 };
+
+const STATE_STYLE: Record<Exclude<StateKind, "loading">, string> = {
+  empty: "bg-soft text-ink-2",
+  unsupported: "bg-soft text-ink-2",
+  delayed: "bg-warn-soft text-warn",
+  pending: "bg-accent-soft text-accent",
+  error: "bg-bad-soft text-bad",
+};
+
+/**
+ * 메타 정보 한 줄. 가운데 점(·)으로 잇지 않고 얇은 세로선으로 나눈다.
+ * 비어 있는 항목(null, false, "")은 건너뛴다.
+ */
+export function Meta({ items, className = "", nowrap = false }: { items: ReactNode[]; className?: string; nowrap?: boolean }) {
+  const shown = items.filter((x) => x != null && x !== false && x !== "");
+  if (nowrap) {
+    return (
+      <span className={`flex items-center overflow-hidden whitespace-nowrap ${className}`}>
+        {shown.map((x, i) => (
+          <span key={i} className={`min-w-0 truncate ${i ? "ml-2 border-l border-line pl-2" : ""}`}>
+            {x}
+          </span>
+        ))}
+      </span>
+    );
+  }
+  // 줄바꿈될 때 각 줄 맨 앞 구분선이 남지 않도록: 모든 항목에 왼쪽 선을 긋고,
+  // 안쪽 줄을 (바깥 여백 8px + 선 1px + 안쪽 여백 8px)만큼 왼쪽으로 당긴 뒤 바깥에서 잘라낸다.
+  return (
+    <span className={`block overflow-hidden ${className}`}>
+      <span className="-ml-[17px] flex flex-wrap items-center gap-y-0.5">
+        {shown.map((x, i) => (
+          <span key={i} className="ml-2 border-l border-line pl-2">
+            {x}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
 
 /** One component per PRD FR-12 state so each is visually distinct. */
 export function StateBox({ kind, title, children, onRetry }: { kind: StateKind; title: string; children?: ReactNode; onRetry?: () => void }) {
@@ -35,11 +76,12 @@ export function StateBox({ kind, title, children, onRetry }: { kind: StateKind; 
       </div>
     );
   }
-  const s = STATE_STYLE[kind];
   return (
-    <div role={kind === "error" ? "alert" : "status"} className={`rounded-xl p-4 text-sm ${s.cls}`}>
-      <p className="font-semibold">
-        <span aria-hidden className="mr-2">{s.icon}</span>
+    <div role={kind === "error" ? "alert" : "status"} className={`rounded-xl p-4 text-sm ${STATE_STYLE[kind]}`}>
+      <p className="flex items-center gap-2 font-semibold">
+        <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d={STATE_ICON[kind]} />
+        </svg>
         {title}
       </p>
       {children && <div className="mt-1 text-muted">{children}</div>}
@@ -111,20 +153,14 @@ export function displayTitle(a: ArticleCard, lang: Lang): { text: string; transl
 }
 
 function ActionLink({ href, children, external }: { href: string; children: ReactNode; external?: boolean }) {
-  const cls = "inline-flex items-center gap-0.5 whitespace-nowrap font-semibold text-accent hover:underline";
-  const body = (
-    <>
-      {children}
-      <span aria-hidden className="text-base leading-none">›</span>
-    </>
-  );
+  const cls = "whitespace-nowrap font-semibold text-accent hover:underline";
   return external ? (
     <a href={href} target="_blank" rel="noopener noreferrer" className={cls}>
-      {body}
+      {children}
     </a>
   ) : (
     <Link href={href} className={cls}>
-      {body}
+      {children}
     </Link>
   );
 }
@@ -162,7 +198,7 @@ export function ArticleRow({
 
   const teaser =
     a.analysis_status === "pending"
-      ? "AI 분석 대기 중 — 요약과 관련 대상은 분석이 끝나면 표시됩니다."
+      ? "AI 분석 대기 중입니다. 요약과 관련 대상은 분석이 끝나면 표시됩니다."
       : a.analysis_status === "failed"
         ? "분석 결과가 검증을 통과하지 못해 요약을 표시하지 않습니다. 원문을 확인하세요."
         : a.analysis_status === "disabled"
@@ -195,12 +231,17 @@ export function ArticleRow({
           {!mine.length && a.category && <Chip>{CATEGORY_LABEL[a.category]}</Chip>}
           {!mine.length && other.map((l) => <Chip key={l.entity.id} tone="gray">{l.entity.name[lang]}</Chip>)}
           <AnalysisBadge status={a.analysis_status} />
+          {a.countries.some((c) => c.provisional) && <Chip tone="gray">국가 임시 분류 (검색어 기준)</Chip>}
         </div>
-        <p className="mt-1.5 text-xs text-muted">
-          {a.source} · {a.published_at ? relativeTime(a.published_at, lang) : `수집 ${relativeTime(a.first_seen_at, lang)} (발행 시각 미상)`} · 원문{" "}
-          {LANG_LABEL[a.original_language]}
-          {title.translated && " · AI 번역 제목"}
-        </p>
+        <Meta
+          className="mt-1.5 text-xs text-muted"
+          items={[
+            a.source,
+            a.published_at ? relativeTime(a.published_at, lang) : `수집 ${relativeTime(a.first_seen_at, lang)} (발행 시각 미상)`,
+            `원문 ${LANG_LABEL[a.original_language]}`,
+            title.translated && "AI 번역 제목",
+          ]}
+        />
         {extra}
       </div>
       <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-sm ${thumb ? "col-span-2 @3xl:col-span-1 @3xl:justify-end" : ""}`}>

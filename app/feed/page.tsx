@@ -13,7 +13,7 @@ const PERIODS = [
 ] as const;
 
 function FeedInner() {
-  const { personal, lang } = useApp();
+  const { personal, lang, mode } = useApp();
   const [entity, setEntity] = useState<string | null>(null);
   const [period, setPeriod] = useState<(typeof PERIODS)[number]["key"]>("7d");
   const { state, reload } = useAsync(`feed:${entity ?? ""}`, () =>
@@ -29,6 +29,12 @@ function FeedInner() {
     return (items ?? []).filter((f) => Date.parse(f.article.published_at ?? f.article.first_seen_at) >= cutoff);
   }, [items, period]);
 
+  if (mode === "demo")
+    return (
+      <StateBox kind="pending" title="관심 피드 준비 중">
+        실제 뉴스 수집과 AI 분석이 연결되면, <Link href="/interests" className="text-accent underline">뉴스 알림 대상</Link>과 직접·간접으로 연결된 기사가 근거와 함께 표시됩니다.
+      </StateBox>
+    );
   if (state.status === "error") return <StateBox kind="error" title="피드를 불러오지 못했습니다" onRetry={reload}>{state.error.message}</StateBox>;
   if (!items || !interests) return <StateBox kind="loading" title="피드 불러오는 중" />;
   if (interests.length === 0)

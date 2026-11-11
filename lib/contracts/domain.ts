@@ -58,7 +58,8 @@ export interface ArticleCard {
   first_seen_at: string;
   analysis_basis: AnalysisBasis;
   analysis_status: AnalysisStatus;
-  countries: { code: string; role: CountryRole }[];
+  /** `provisional`: only the GDELT query country so far (source_query); replaced once analysis runs. */
+  countries: { code: string; role: CountryRole; provisional?: boolean }[];
   is_synthetic: boolean;
 }
 
