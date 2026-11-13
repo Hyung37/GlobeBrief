@@ -86,8 +86,27 @@ describe("decideDelivery", () => {
     expect(out.notifications).toHaveLength(0);
   });
 
-  it("unknown published_at → feed only", () => {
-    const out = decideDelivery(input({ article: { id: "nodate", first_seen_at: after(2), published_at: null } }));
+  it("unknown published_at and no source sighting → feed only", () => {
+    const out = decideDelivery(input({ article: { id: "nodate", first_seen_at: after(2), published_at: null, source_seen_at: null } }));
+    expect(out.notifications).toHaveLength(0);
+  });
+
+  // GDELT gives no publication time, only when it first saw the article (seendate). That sighting
+  // bounds freshness for the late-ingest rule; it is never shown as the publication time.
+  it("unknown published_at but a recent source sighting → notification", () => {
+    const out = decideDelivery(input({ article: { id: "gdelt", first_seen_at: after(2), published_at: null, source_seen_at: after(1.5) } }));
+    expect(out.feed).toHaveLength(1);
+    expect(out.notifications).toHaveLength(1);
+  });
+
+  it("source sighting more than 24h before our ingest → late ingest, no notification", () => {
+    const out = decideDelivery(input({ article: { id: "gdelt-late", first_seen_at: after(40), published_at: null, source_seen_at: after(5) } }));
+    expect(out.feed).toHaveLength(1);
+    expect(out.notifications).toHaveLength(0);
+  });
+
+  it("a known publication time wins over a later source sighting", () => {
+    const out = decideDelivery(input({ article: { id: "republished", first_seen_at: after(40), published_at: after(5), source_seen_at: after(39) } }));
     expect(out.notifications).toHaveLength(0);
   });
 

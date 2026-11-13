@@ -9,7 +9,7 @@
 | 상태 | 어댑터 구현됨 (`lib/providers/news/gdelt.ts`), **실제 기사 미검증** |
 | 키 | 불필요 |
 | 확보 범위 | URL, 제목, GDELT 수집 시각(seendate), 언어, 도메인, 보도 출처 국가. **본문 없음 → `title_only`** |
-| 발행 시각 | 제공 안 됨 → `published_at = null`. seendate는 `seen_at`으로만 기록하고 발행 시각으로 쓰지 않는다 |
+| 발행 시각 | 제공 안 됨 → `published_at = null`. seendate(GDELT가 처음 본 시각)는 **`articles.source_seen_at`에 저장**(11/14~)하고 발행 시각으로 보여 주지 않는다. 알림의 "늦게 들어온 옛 기사" 판단에만 쓴다(`published_at`이 있으면 그것이 우선). 이전에는 저장하지 않아 GDELT 기사의 알림이 전부 보류됐다 |
 | sourcecountry | 언론사 국가. 사건 국가로 쓰지 않음. 국가 패널은 쿼리 대상 국가를 *임시*(source_query) 표시, 분석 후 교체 |
 | 호출 제한 | 응답 문구: "Please limit requests to one every 5 seconds". 어댑터는 6초 간격, 제한 문구를 오류로 처리 |
 | 수집 범위 | 쿼리당 최대 75건. 75건이면 `saturated=true` 기록 (누락 가능성) |

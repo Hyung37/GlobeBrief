@@ -40,7 +40,11 @@ export interface ClusterAssignment {
 }
 
 export interface DeliveryInput {
-  article: { id: string; first_seen_at: string; published_at: string | null };
+  /**
+   * `source_seen_at`: when the news source itself first saw the article (GDELT seendate). Used only
+   * to bound freshness when `published_at` is unknown; never shown as the publication time.
+   */
+  article: { id: string; first_seen_at: string; published_at: string | null; source_seen_at?: string | null };
   analysis_id: string;
   matches: DeliveryMatch[];
   interests: DeliveryInterest[];
@@ -95,8 +99,9 @@ export function notifyHoldReason(
   if (!i.notifications_enabled) return "disabled";
   if (m.relevance !== "high") return "not_high";
   if (Date.parse(article.first_seen_at) < Date.parse(i.created_at)) return "before_interest";
-  if (article.published_at == null) return "no_published_at";
-  if (Date.parse(article.first_seen_at) - Date.parse(article.published_at) > LATE_INGEST_HOURS * HOUR) {
+  const freshAt = article.published_at ?? article.source_seen_at ?? null;
+  if (freshAt == null) return "no_published_at";
+  if (Date.parse(article.first_seen_at) - Date.parse(freshAt) > LATE_INGEST_HOURS * HOUR) {
     return "late_ingest";
   }
   if (!input.cluster || !input.cluster.certain) return "cluster_uncertain";

@@ -117,6 +117,7 @@ async function ingest(db: SupabaseClient, src: NewsProvider, runId: string) {
             category: a.category,
             title: a.title,
             published_at: a.published_at,
+            source_seen_at: a.seen_at,
             content_hash: a.content_hash,
             analysis_basis: a.basis,
             text: a.text,
@@ -170,8 +171,8 @@ async function analyzeOne(
   ai: { url: string; token: string },
   limits: { maxPerDay: number; tokenBudget: number },
 ) {
-  const art = await must<{ id: string; title: string; text: string | null; original_language: "ko" | "en"; analysis_basis: AnalyzeRequest["article"]["analysis_basis"]; published_at: string | null; first_seen_at: string; content_hash: string } | null>(
-    db.from("articles").select("id,title,text,original_language,analysis_basis,published_at,first_seen_at,content_hash").eq("id", job.payload_ref).maybeSingle(),
+  const art = await must<{ id: string; title: string; text: string | null; original_language: "ko" | "en"; analysis_basis: AnalyzeRequest["article"]["analysis_basis"]; published_at: string | null; source_seen_at: string | null; first_seen_at: string; content_hash: string } | null>(
+    db.from("articles").select("id,title,text,original_language,analysis_basis,published_at,source_seen_at,first_seen_at,content_hash").eq("id", job.payload_ref).maybeSingle(),
   );
   if (!art) return finish(db, job.id, "dead", "ARTICLE_MISSING");
 
@@ -270,7 +271,7 @@ async function analyzeOne(
 
 async function clusterAndDeliver(
   db: SupabaseClient,
-  art: { id: string; first_seen_at: string; published_at: string | null },
+  art: { id: string; first_seen_at: string; published_at: string | null; source_seen_at: string | null },
   analysisId: string,
   res: AnalyzeResponse,
 ) {
