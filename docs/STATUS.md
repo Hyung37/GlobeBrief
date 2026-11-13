@@ -26,6 +26,7 @@
 | 검사 (11/11 저녁) | tsc·eslint 0 오류, vitest 111개(PowerShell), e2e 26개(데스크톱·360px) 통과. 1440px·390px 스크린샷 확인. **실제 키로 화면 시세 확인은 미실시**(`.env.local` 없음) |
 | 화면을 DATA_SOURCES.md에 맞춤 | ① 분석 전이라 GDELT 쿼리 국가로만 분류된 기사(`article_countries.source='source_query'`)에 "국가 임시 분류 (검색어 기준)" 칩 표시 ② 시세 제공처를 내부 ID(`krx`·`alphavantage`) 대신 "KRX Open API"·"Alpha Vantage"로 표시 ③ 시연 시장 데이터를 live 구성과 같게 4종목(코스피·코스닥·SPY·QQQ)으로 줄임. 일본(닛케이·도요타)과 개별 종목(삼성전자·SK하이닉스·현대차·엔비디아) 예시 시세 제거 → 시연에서도 일본은 "시장 데이터 미지원", 기사 상세에 종목 차트 없음(live와 동일). typecheck·lint, vitest 103개, `next build`, e2e 24개 통과. (vitest는 Git Bash에서 실행하면 `reading 'config'` 오류로 전부 실패 → PowerShell에서 실행) |
 | **main에 합침 (11/13)** | `design/globe-test-port`를 `main`에 병합(그동안 브랜치에만 있어 `main` 실행 시 옛 화면이 보였음). 충돌은 이 파일뿐(양쪽 기록 모두 유지), 워크플로는 토큰 상한 600,000 + `ALPHA_VANTAGE_API_KEY` 둘 다 반영. 실수로 올라간 `data/` 시세 캐시는 추적 해제(`.gitignore`의 `/data/`). 병합 전 상태는 로컬 브랜치 `backup/main-before-merge-1113`. 검사: tsc·eslint 0 오류, vitest 121개(PowerShell), `next build`, e2e 28개 통과. **남은 일**: GitHub Secrets `MARKET_API_KEY` → `ALPHA_VANTAGE_API_KEY` 이름 변경(안 하면 자동 실행의 미국 시세 갱신 실패), 마이그레이션 2개 실제 DB 적용 |
+| GitHub 설정 (11/14) | CI(병합 커밋 `64fa49a`) 통과. Secrets에 `ALPHA_VANTAGE_API_KEY` 추가 → `Market refresh` 수동 실행 **성공**(10/22~11/11 예약 실행 15회 실패는 Secrets 등록 전 기록). 예약 실행용 GitHub 토큰 `globebrief-scheduler` 발급(Fine-grained, 이 저장소 Actions 읽기·쓰기만, 2027-01-31 만료) → 저장소 주인 PC의 `.env.local` `GITHUB_DISPATCH_TOKEN`에 저장. **남은 일**: 토큰을 Supabase Vault에 넣고 Supabase 예약 → GitHub 실행 설정(팀원 작업, 코드 아직 저장소에 없음), 옛 `MARKET_API_KEY` Secret 삭제, 마이그레이션 2개 실제 DB 적용 |
 
 ---
 
