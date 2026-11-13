@@ -1,3 +1,17 @@
+# STATUS — 2026-11-14
+
+## 2026-11-14 확인
+
+| 검사 | 결과 |
+| --- | --- |
+| 예측 기록 (11/11–11/13) | 8건 저장, 6건 채점. **유효(장 시작 전 저장) 4건뿐**: 미국 11/11 SPY·QQQ(둘 다 틀림), 미국 11/13 SPY 48%·QQQ 42%(11/13 23:14 로컬 수동 실행, 채점 대기). 한국 11/12·11/13, 미국 11/12는 `before_open=false`(무효) |
+| 원인: GitHub 예약 지연 | 07:20 예약 → 12:09·11:42 시작, 21:30 예약 → 다음 날 05:17 시작(4–8시간 지연, `pipeline_runs` 시각으로 확인). 수동 실행(workflow_dispatch)은 즉시 시작 |
+| 대책: Supabase 정시 실행 | `supabase/migrations/20261114000000_scheduler.sql` 작성(pg_cron 07:20·21:30 KST → GitHub API로 `Predictions` 시작, 토큰은 Vault `github_dispatch_token`, 함수는 `private` 스키마·anon/authenticated 실행 불가). 테스트 `tests/unit/scheduler.test.ts` 5개(먼저 실패 확인). Claude Code 권한 검사가 운영 DB 설치를 막아 **사용자가 SQL Editor에서 실행(11/14)**. 확인: pg_cron·pg_net 설치, 예약 2개(`globebrief-predict-kr` 20 22 * * 0-4, `globebrief-predict-us` 30 12 * * 1-5) 활성, 함수는 anon·authenticated 실행 불가·private 스키마 접근 불가. 이후 Vault에 `github_dispatch_token` 저장(93자, `github_pat_` 형식). **시험 성공**: `select private.dispatch_workflow('markets.yml')` → GitHub API 204(00:58:32 KST) → `Market refresh` 실행이 시세를 00:59:06에 기록(**34초**). 첫 정시 예측은 11/16(월) 07:20 KR |
+| 팀원 변경 병합 후 | Pull 후 `npm run test` 126개(스케줄러 테스트 포함), `tsc` 통과, `services/ai` pytest 통과. 팀원 마이그레이션 2개(`watchlist`, `profile_signup`) **DB 적용 완료**: watchlist는 anon 접근 없음·authenticated 조회/추가/삭제, profiles에 username·birth_date·gender 추가(사용자 수정 불가), handle_new_user anon 실행 불가 |
+| 로컬 설정 | 팀원이 키 이름을 `ALPHA_VANTAGE_API_KEY`로 변경 → 로컬 `.env.local`에 같은 값으로 추가(예전 `MARKET_API_KEY` 줄도 남김) |
+
+---
+
 # STATUS — 2026-11-11
 
 ## 2026-11-11 확인

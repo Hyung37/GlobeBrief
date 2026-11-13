@@ -28,6 +28,7 @@ AI_MODE=provider AI_PROVIDER=anthropic AI_API_KEY=... AI_SERVICE_TOKEN=... \
 ## 5. 배치 (GitHub Actions)
 Secrets: `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALPHA_VANTAGE_API_KEY`, `KRX_API_KEY`, `AI_API_KEY` (Gemini). AI 서비스는 작업 안에서 띄우고 토큰도 실행마다 새로 만들므로 `AI_SERVICE_URL`·`AI_SERVICE_TOKEN` Secret은 필요 없다(배포 전까지).
 0. `Predictions` → workflow_dispatch(KR/US)로 한 번 돌려 `predictions` 행이 생기는지 확인. 예약: 07:20·21:30 KST 월–금.
+0-1. **정시 실행(Supabase pg_cron).** GitHub 예약은 이 저장소에서 4–8시간 늦어(11/12–13) 예측이 장 시작 후에 저장됐다. `supabase/migrations/20261114000000_scheduler.sql`을 SQL Editor에서 실행하면 pg_cron이 07:20·21:30 KST 정각에 GitHub API로 `Predictions`를 시작한다(워크플로 자체 예약은 늦은 예비로 남김). 그다음 저장소 주인 계정의 Fine-grained 토큰(GlobeBrief만, Actions: Read and write)을 Vault에 넣는다 — Dashboard → Integrations → Vault → Add new secret, 이름 `github_dispatch_token` (또는 `select vault.create_secret('<토큰>', 'github_dispatch_token');`). 토큰은 저장소·채팅에 쓰지 않는다. 확인: `select private.dispatch_workflow('markets.yml');` → 1분 안에 `Market refresh` 실행이 생기면 성공.
 1. `News pipeline` → workflow_dispatch, `suppress_notifications=true` (최초 backfill은 알림 없이).
 2. 같은 작업 재실행 → `articles`, `notifications` 행 수가 늘지 않는지(멱등성) 확인.
 3. 이후 15분 schedule에 맡긴다 (GitHub 예약은 지연될 수 있음 — 정시 보장 아님).
