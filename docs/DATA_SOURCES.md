@@ -67,3 +67,20 @@ world-atlas `countries-110m.json` (ISC, Natural Earth public domain) 로컬 포�
 
 Alpha Vantage의 한국 지수 지원은 확인되지 않았다.
 
+
+## 화면 시세 (2026-11-11, globe-test 이식) — `lib/quotes/`
+
+예측·채점용 DB 시세(`market_bars`, `npm run markets:refresh`)와 별개로, 화면은 서버에서 직접 받아 보여준다. 키는 서버 전용(`KRX_API_KEY`, `ALPHA_VANTAGE_API_KEY`), 실패하면 오류를 그대로 표시하고 값을 지어내지 않는다.
+
+| 항목 | 출처 | 비고 |
+| --- | --- | --- |
+| 코스피·코스닥 | KRX Open API 지수 일별시세 | 위 절과 같음 |
+| 한국 개별 종목 (`KOSPI:005930` 형식) | KRX Open API **유가증권·코스닥 일별매매정보** | **지수와 별도 이용 신청·승인 필요(미확인)**. 3개월 첫 조회는 날짜별 호출이라 느림 |
+| SPY·QQQ·미국 개별 종목 (`US:AAPL`) | Alpha Vantage 일별 | 무료 하루 25회를 `markets:refresh`와 **같이 쓴다**. 종목별 하루 1회만 받고 `data/us-cache/`에 저장, 사용량은 `data/av-usage.json` |
+| 원/달러 환율 (`FX:USDKRW`) | Alpha Vantage FX_DAILY | 일별 |
+| 종목 검색 목록 | 한국: KRX 최근 거래일 전 종목 / 미국: nasdaqtrader.com 공개 심볼 목록(키 불필요, `data/us-symbols.json`) | 검색은 브라우저에서 |
+
+- `data/`는 git에 올리지 않는다. 배포 환경(서버리스)에서는 이 파일 캐시가 유지되지 않으므로 배포 전 DB 저장으로 옮겨야 한다.
+- `QUOTES_OFFLINE=1`이면 외부 호출 없이 "시세 조회 꺼짐"을 돌려준다(E2E).
+- **실제 키로 이식 후 동작 확인: 미실시(2026-11-11, 이 작업 폴더에 `.env.local` 없음).**
+- 시연 모드 화면에는 가상 기사·가상 시세를 보여주지 않는다(위 시장 시세는 실제 값).

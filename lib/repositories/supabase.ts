@@ -18,6 +18,7 @@ import { MAX_INTERESTS_PER_USER } from "../contracts/domain";
 import { normalizeAlias } from "../pipeline/aliases";
 import { decodeCursor, encodeCursor } from "./cursor";
 import type { HistoryRange, PersonalRepository, PublicRepository } from "./types";
+import { toggleWatch, type Watchlist, type WatchKind } from "../watchlist";
 import { analysisView } from "./views";
 
 /**
@@ -49,7 +50,7 @@ interface ArticleRow {
   text?: string | null;
   image_url: string | null;
   latest_analysis_id: string | null;
-  article_countries?: { country_code: string; role: ArticleCard["countries"][number]["role"] }[];
+  article_countries?: { country_code: string; role: ArticleCard["countries"][number]["role"]; source?: string }[];
   article_localizations?: { language: Lang; translated_title: string; analysis_id: string; summary_json: { key_points?: string[] } }[];
 }
 interface InstrumentRow {
@@ -71,7 +72,7 @@ interface InstrumentRow {
 }
 
 const ARTICLE_COLS =
-  "id,canonical_url,source,source_country,original_language,category,title,published_at,first_seen_at,analysis_basis,analysis_status,image_url,latest_analysis_id,article_countries(country_code,role),article_localizations(language,translated_title,analysis_id,summary_json)";
+  "id,canonical_url,source,source_country,original_language,category,title,published_at,first_seen_at,analysis_basis,analysis_status,image_url,latest_analysis_id,article_countries(country_code,role,source),article_localizations(language,translated_title,analysis_id,summary_json)";
 
 function toEntity(r: EntityRow): Entity {
   return {
@@ -109,7 +110,7 @@ function toCard(r: ArticleRow, links: ArticleCard["links"] = []): ArticleCard {
     first_seen_at: r.first_seen_at,
     analysis_basis: r.analysis_basis,
     analysis_status: r.analysis_status,
-    countries: (r.article_countries ?? []).map((c) => ({ code: c.country_code, role: c.role })),
+    countries: (r.article_countries ?? []).map((c) => ({ code: c.country_code, role: c.role, provisional: c.source === "source_query" })),
     is_synthetic: false,
   };
 }
@@ -366,6 +367,12 @@ const toInterest = (r: InterestRow): Interest => ({
 
 /** `userId` must come from getSessionUserId(); RLS enforces the same boundary in the DB. */
 export function supabasePersonalRepository(sb: SupabaseClient, userId: string): PersonalRepository {
+  async function watchlist(): Promise<Watchlist> {
+    const rows = must<{ kind: WatchKind; target: string }[]>(
+      await sb.from("watchlist_items").select("kind,target").eq("user_id", userId).order("created_at"),
+    );
+    return { countries: rows.filter((r) => r.kind === "country").map((r) => r.target), stocks: rows.filter((r) => r.kind === "stock").map((r) => r.target) };
+  }
   async function interests(): Promise<Interest[]> {
     const rows = must<InterestRow[]>(
       (await sb.from("interests").select(INTEREST_COLS).eq("user_id", userId).order("created_at")) as never,
@@ -511,6 +518,20 @@ export function supabasePersonalRepository(sb: SupabaseClient, userId: string): 
       return must<Preferences>(
         await sb.from("profiles").update(p).eq("user_id", userId).select("display_language,timezone").single(),
       );
+    },
+
+    listWatchlist: watchlist,
+
+    async setWatch(kind, target, on) {
+      const cur = await watchlist();
+      const res = toggleWatch(kind === "country" ? cur.countries : cur.stocks, target, on, kind);
+      if (!res.ok) return res;
+      if (on) {
+        must(await sb.from("watchlist_items").upsert({ user_id: userId, kind, target }, { onConflict: "user_id,kind,target", ignoreDuplicates: true }));
+      } else {
+        must(await sb.from("watchlist_items").delete().eq("user_id", userId).eq("kind", kind).eq("target", target));
+      }
+      return { ok: true, watchlist: await watchlist() };
     },
   };
 }

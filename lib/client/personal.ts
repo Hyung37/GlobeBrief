@@ -295,3 +295,18 @@ export const demoPersonalClient: PersonalClient & {
     save(emptyState());
   },
 };
+
+/**
+ * 화면용 시연 클라이언트 (실제 데이터 연결 전). 관심 대상·설정은 이 브라우저에 저장하지만,
+ * 가상 기사로 만든 피드·알림은 내보내지 않는다 — 화면은 "준비 중"을 보여준다.
+ * demoPersonalClient(가상 기사 기반)는 단위 테스트에서 배달 규칙을 확인하는 데만 쓴다.
+ */
+export const previewPersonalClient: PersonalClient & { reset(): void } = {
+  ...demoPersonalClient,
+  kind: "demo",
+  listFeed: async () => [],
+  listNotifications: async () => ({ items: [], unread_count: 0 }),
+  markRead: async () => {},
+  markAllRead: async () => {},
+  reset: () => demoPersonalClient.reset(),
+};

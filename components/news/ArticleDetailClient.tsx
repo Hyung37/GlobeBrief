@@ -7,7 +7,7 @@ import { useApi } from "@/lib/client/hooks";
 import { formatDateTime, LANG_LABEL } from "@/lib/client/format";
 import { countryName } from "@/lib/countries";
 import { useApp } from "../providers/AppProvider";
-import { AnalysisBadge, BASIS_LABEL, BasisBadge, MatchBadge, Pill, StateBox, SyntheticBadge } from "../shared/ui";
+import { AnalysisBadge, BASIS_LABEL, BasisBadge, MatchBadge, Meta, Pill, StateBox, SyntheticBadge } from "../shared/ui";
 import { PriceChart } from "../market/PriceChart";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -75,7 +75,7 @@ export function ArticleDetailClient({ id, initialView }: { id: string; initialVi
             <>
               <dt>분석</dt>
               <dd>
-                {formatDateTime(an.analyzed_at, timezone, lang)} · {an.model} · {an.prompt_version}
+                <Meta items={[formatDateTime(an.analyzed_at, timezone, lang), an.model, an.prompt_version]} />
               </dd>
             </>
           )}
@@ -153,7 +153,7 @@ export function ArticleDetailClient({ id, initialView }: { id: string; initialVi
               <ul className="mt-2 space-y-2">
                 {unlinked.map((m) => (
                   <li key={m.entity.id}>
-                    <MatchBadge type={m.type} /> <b>{m.entity.name[lang]}</b> — {m.explanation[lang]}
+                    <MatchBadge type={m.type} /> <b>{m.entity.name[lang]}</b>: {m.explanation[lang]}
                   </li>
                 ))}
               </ul>
@@ -192,7 +192,7 @@ function MatchCard({ m, lang, text }: { m: MatchView; lang: Lang; text: string |
         <summary className="cursor-pointer text-sm text-accent">왜 이 소식이 연결되었나요?</summary>
         <div className="mt-2 space-y-2 text-sm">
           <p>
-            <span className="text-xs text-muted">AI 해석 · </span>
+            <span className="text-xs text-muted">AI 해석: </span>
             {m.explanation[lang]}
           </p>
           {m.uncertainty && <p className="text-xs text-warn">불확실성: {m.uncertainty}</p>}
@@ -204,7 +204,7 @@ function MatchCard({ m, lang, text }: { m: MatchView; lang: Lang; text: string |
                   <li key={e.id}>
                     <blockquote className="border-l-2 border-accent pl-2 italic">“{e.quote}”</blockquote>
                     <span className="text-[11px] text-muted">
-                      {e.field === "title" ? "제목" : "본문"} {e.start}–{e.end}자 {e.field === "text" && !text ? "(본문 미보관)" : ""}
+                      {e.field === "title" ? "제목" : "본문"} {e.start}~{e.end}자 {e.field === "text" && !text ? "(본문 미보관)" : ""}
                     </span>
                   </li>
                 ))}
@@ -218,17 +218,19 @@ function MatchCard({ m, lang, text }: { m: MatchView; lang: Lang; text: string |
                 {m.relations.map((r) => (
                   <li key={r.id} className="rounded-lg bg-soft p-2.5">
                     {r.from[lang]} → <span className="text-muted">{r.relation_type}</span> → {r.to[lang]}
-                    <p className="text-xs text-muted">
-                      {r.evidence_text}
-                      {r.verified_at && ` · 확인일 ${r.verified_at}`}
-                      {r.synthetic && " · 시연용 가상 관계"}
-                      {r.evidence_url && (
-                        <>
-                          {" · "}
-                          <a href={r.evidence_url} target="_blank" rel="noopener noreferrer" className="underline">출처</a>
-                        </>
-                      )}
-                    </p>
+                    <Meta
+                      className="text-xs text-muted"
+                      items={[
+                        r.evidence_text,
+                        r.verified_at && `확인일 ${r.verified_at}`,
+                        r.synthetic && "시연용 가상 관계",
+                        r.evidence_url && (
+                          <a href={r.evidence_url} target="_blank" rel="noopener noreferrer" className="underline">
+                            출처
+                          </a>
+                        ),
+                      ]}
+                    />
                   </li>
                 ))}
               </ul>

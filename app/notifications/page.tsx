@@ -2,7 +2,6 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { NotificationItem } from "@/lib/contracts/domain";
-import { demoPersonalClient } from "@/lib/client/personal";
 import { relativeTime } from "@/lib/client/format";
 import { useApp } from "@/components/providers/AppProvider";
 import { Gate } from "@/components/personal/Gate";
@@ -12,7 +11,6 @@ function NotificationsInner() {
   const { personal, lang, mode, refreshUnread } = useApp();
   const [data, setData] = useState<{ items: NotificationItem[]; unread_count: number } | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [sim, setSim] = useState<string | null>(null);
 
   const load = useCallback(() => {
     personal
@@ -34,18 +32,6 @@ function NotificationsInner() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted">읽지 않은 알림 {data.unread_count}개</p>
         <div className="flex gap-2">
-          {mode === "demo" && (
-            <button
-              onClick={async () => {
-                const r = await demoPersonalClient.simulateIngest();
-                setSim(r.released ? `예시: “${r.released.title}” 수집됨` : "예시용 새 기사를 모두 수집했습니다.");
-                load();
-              }}
-              className="rounded-xl bg-accent-soft px-3.5 py-2 text-sm font-semibold text-demo hover:bg-accent hover:text-white"
-            >
-              예시: 새 기사 1건 수집
-            </button>
-          )}
           <button
             disabled={data.unread_count === 0}
             onClick={async () => {
@@ -58,9 +44,11 @@ function NotificationsInner() {
           </button>
         </div>
       </div>
-      {sim && <p role="status" className="text-xs text-demo">{sim} — 피드·알림 규칙(신규 사실·반복 보도·관심 설정)이 그대로 적용됩니다.</p>}
-
-      {data.items.length === 0 ? (
+      {mode === "demo" ? (
+        <StateBox kind="pending" title="알림 준비 중">
+          실제 뉴스 수집과 AI 분석이 연결되면, 관심 등록 이후 새로 수집된 관련 기사를 알림으로 보냅니다.
+        </StateBox>
+      ) : data.items.length === 0 ? (
         <StateBox kind="empty" title="알림이 없습니다">
           관심 등록 이후 새로 수집된, 관련성이 높은 기사만 알림으로 보냅니다. 등록 이전 기사는 피드에만 표시됩니다.
         </StateBox>

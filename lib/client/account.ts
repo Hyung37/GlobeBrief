@@ -1,0 +1,116 @@
+"use client";
+// 로그인 상태 + 관심 국가·관심 종목(워치리스트). 모든 화면이 같은 상태를 본다.
+// 관심 등록은 로그인한 계정에만 저장된다(Supabase, /api/me/watchlist — 사용자 ID는 서버가 세션에서만 얻는다).
+// 시연 모드(DATA_MODE=demo)에는 로그인이 없으므로 항상 로그인 전 상태다.
+import { useEffect, useSyncExternalStore } from "react";
+import type { PublicUser, SignupInput } from "../auth/rules";
+import { PUBLIC_DATA_MODE } from "../public-config";
+import { MAX_WATCH, toggleWatch, type Watchlist, type WatchKind } from "../watchlist";
+import { apiFetch, ApiClientError } from "./api";
+
+export { stockCountry } from "../watchlist";
+export const MAX_COUNTRIES = MAX_WATCH.country;
+export const MAX_STOCKS = MAX_WATCH.stock;
+
+interface State extends Watchlist {
+  status: "loading" | "guest" | "user";
+  user: PublicUser | null;
+}
+type Me = { user: PublicUser | null; watchlist: Watchlist | null };
+
+const INITIAL: State = { status: "loading", user: null, countries: [], stocks: [] };
+let state: State = INITIAL;
+const listeners = new Set<() => void>();
+const emit = (s: State) => {
+  state = s;
+  listeners.forEach((l) => l());
+};
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+
+function apply(d: Me) {
+  emit(d.user ? { status: "user", user: d.user, countries: d.watchlist?.countries ?? [], stocks: d.watchlist?.stocks ?? [] } : { ...INITIAL, status: "guest" });
+}
+
+let loading: Promise<void> | null = null;
+export function refreshAccount(): Promise<void> {
+  if (PUBLIC_DATA_MODE === "demo") {
+    emit({ ...INITIAL, status: "guest" });
+    return Promise.resolve();
+  }
+  loading = apiFetch<Me>("/api/auth/me")
+    .then(({ data }) => apply(data))
+    .catch(() => emit({ ...state, status: state.user ? "user" : "guest" }));
+  return loading;
+}
+
+export async function login(username: string, password: string) {
+  const { data } = await apiFetch<Me>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) });
+  apply(data);
+}
+
+export async function signup(input: SignupInput) {
+  const { data } = await apiFetch<Me>("/api/auth/signup", { method: "POST", body: JSON.stringify(input) });
+  apply(data);
+}
+
+export async function logout() {
+  await apiFetch("/api/auth/logout", { method: "POST", body: "{}" });
+  apply({ user: null, watchlist: null });
+}
+
+/** 관심 등록/해제 (로그인 필요). 화면은 먼저 바꾸고, 서버가 거절하면 되돌린다 */
+export async function setInterest(kind: WatchKind, target: string, on: boolean) {
+  if (!state.user) throw new ApiClientError(401, "UNAUTHENTICATED", "로그인이 필요합니다.", false);
+  const key = kind === "country" ? "countries" : "stocks";
+  const res = toggleWatch(state[key], target, on, kind);
+  if (!res.ok) throw new ApiClientError(409, "WATCH_LIMIT", `${kind === "country" ? "관심 국가" : "관심 종목"}는 최대 ${MAX_WATCH[kind]}개까지 등록할 수 있습니다.`, false);
+  const prev = state;
+  emit({ ...state, [key]: res.list });
+  try {
+    const { data } = await apiFetch<Watchlist>("/api/me/watchlist", { method: "POST", body: JSON.stringify({ kind, target, on }) });
+    emit({ ...state, ...data });
+  } catch (e) {
+    emit(prev);
+    throw e;
+  }
+}
+
+export function useAccount() {
+  const s = useSyncExternalStore(subscribe, () => state, () => INITIAL);
+  useEffect(() => {
+    if (state.status === "loading" && !loading) void refreshAccount();
+  }, []);
+  return {
+    ...s,
+    signedIn: s.status === "user",
+    hasCountry: (code: string) => s.countries.includes(code),
+    hasStock: (id: string) => s.stocks.includes(id),
+  };
+}
+
+// ── 짧은 안내 메시지 (화면 아래쪽) ──
+let toastMsg: string | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+const toastListeners = new Set<() => void>();
+export function toast(msg: string) {
+  toastMsg = msg;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastMsg = null;
+    toastListeners.forEach((l) => l());
+  }, 2600);
+  toastListeners.forEach((l) => l());
+}
+export function useToast() {
+  return useSyncExternalStore(
+    (l) => {
+      toastListeners.add(l);
+      return () => toastListeners.delete(l);
+    },
+    () => toastMsg,
+    () => null,
+  );
+}

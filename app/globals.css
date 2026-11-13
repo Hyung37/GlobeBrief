@@ -1,3 +1,9 @@
+/* Hallmark · checked: 2026-11-11 · genre: modern-minimal (inferred) · shape: app screen
+ * floor: 2 open, both judged not to apply (4 at StockDetail.tsx:154 is a segmented control in its track, not a card; 19 at market.tsx:29 is the dash that stands for a missing figure in a data cell)
+ * fixed: 4 (tiles drawn as wells), 10a, 19, 26b, 30a, 34, 48, 63, 67, F16
+ * dismissed 28a · the flag and thumbnail images are small row icons; the globe canvas is the largest paint
+ * dismissed 29 · the sticky header is 90% white over scrolling content, and the globe overlays need the blur to stay legible over satellite imagery
+ * built: the project · redesign: polish · v2.0.0 */
 @import "tailwindcss";
 
 /* Light theme (design update 2026-10-14, supersedes the dark default in PRD §8.2):
@@ -20,6 +26,18 @@
   --color-bad: #dc2626;
   --color-bad-soft: #fdecec;
   --color-demo: #1d5fd0;
+  /* 시세 등락 (한국 관례: 상승 빨강, 하락 파랑) */
+  --color-rise: #e0313d;
+  --color-fall: #2563eb;
+  --color-space: #050b1a;
+  /* 로고 글자색 (브랜드) */
+  --color-brand: #0b3ea8;
+  /* 지구본 로딩 중 원판 */
+  --color-globe-hi: #1e3a5f;
+  --color-globe-lo: #0b1526;
+  /* 로딩 스켈레톤 */
+  --color-skeleton: #edf2f8;
+  --color-skeleton-hi: #f6f9fc;
   --font-sans: "Pretendard Variable", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
   --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 8px 24px rgb(16 24 40 / 0.06);
   --shadow-panel: 0 4px 12px rgb(16 24 40 / 0.06), 0 24px 64px rgb(16 24 40 / 0.14);
@@ -27,10 +45,17 @@
 
 html {
   color-scheme: light;
+  scrollbar-color: var(--color-line) transparent;
+  caret-color: var(--color-accent);
+}
+
+html,
+body {
+  overflow-x: clip;
 }
 
 :root {
-  --header-h: 104px;
+  --header-h: 117px;
 }
 @media (min-width: 768px) {
   :root {
@@ -54,6 +79,15 @@ body {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
+  ::selection {
+    background: var(--color-accent-soft);
+    color: var(--color-ink);
+  }
+  /* 눌림 상태: 버튼이 1px 내려앉는다 (Tailwind의 translate-* 유틸리티와 겹치지 않도록 transform 사용) */
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    transform: translateY(1px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -61,12 +95,13 @@ body {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
 
 .skeleton {
-  background: linear-gradient(90deg, #edf2f8 25%, #f6f9fc 50%, #edf2f8 75%);
+  background: linear-gradient(90deg, var(--color-skeleton) 25%, var(--color-skeleton-hi) 50%, var(--color-skeleton) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.4s infinite;
 }

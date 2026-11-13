@@ -139,7 +139,7 @@ demo에서는 로그인 계정인 척하지 않는다. 공유 서버에 고정 �
 | AI_MODE | AI 서비스 | off 또는 provider |
 | AI_PROVIDER / AI_MODEL / AI_API_KEY | AI 서비스 | T00에서 고른 제공처·실제 모델·비밀 키 |
 | NEWS_PROVIDER / NEWS_API_KEY | Worker | 승인 소스 설정과 필요 시 비밀 키 |
-| MARKET_PROVIDER / MARKET_API_KEY | Worker | 검증된 가격 제공처와 키 |
+| MARKET_PROVIDER / ALPHA_VANTAGE_API_KEY / KRX_API_KEY | Worker·서버 API | 증시 데이터 제공처(Alpha Vantage·KRX Open API)와 키 |
 | AI_MAX_ARTICLES_PER_RUN | Worker | 기본 20개 |
 | AI_MAX_ARTICLES_PER_DAY | Worker | 기본 100개. 예약·완료 수를 함께 관리 |
 | AI_DAILY_TOKEN_BUDGET | Worker·AI | 기본 100000 토큰 상한. 가격·모델에 맞춰 조정 |

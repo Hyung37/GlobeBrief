@@ -1,0 +1,99 @@
+// 회원가입·로그인 입력 규칙 — 화면(즉시 안내)과 서버(최종 검사)가 같은 규칙을 쓴다.
+// 계정은 Supabase Auth에 둔다. Supabase는 이메일이 필요하므로 아이디를 내부용 주소로 바꿔 쓴다(메일은 보내지 않음).
+
+export const GENDERS = { male: "남성", female: "여성", unknown: "알 수 없음" } as const;
+export type Gender = keyof typeof GENDERS;
+
+export const USERNAME_HINT = "영문 소문자로 시작하는 4~20자 (영문 소문자·숫자·_)";
+export const PASSWORD_HINT = "8~64자, 영문과 숫자를 모두 포함";
+
+const USERNAME_RE = /^[a-z][a-z0-9_]{3,19}$/;
+
+/** 내부 로그인 주소의 도메인. 실제로 메일을 받지 않는 예약 도메인(.invalid, RFC 2606) */
+export const LOGIN_EMAIL_DOMAIN = "users.globebrief.invalid";
+export const loginEmail = (username: string) => `${username}@${LOGIN_EMAIL_DOMAIN}`;
+export function usernameFromEmail(email: string | null | undefined): string | null {
+  const m = /^([a-z][a-z0-9_]{3,19})@(.+)$/.exec(email ?? "");
+  return m && m[2] === LOGIN_EMAIL_DOMAIN ? m[1] : null;
+}
+
+/** 한국 날짜(YYYY-MM-DD) */
+export function kstDate(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+function validDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/** 만 나이 (한국 날짜 기준). 날짜가 잘못되면 null. 저장하지 않고 그때그때 계산한다 */
+export function ageOn(birthDate: string, today = kstDate()): number | null {
+  if (!validDate(birthDate)) return null;
+  const [by, bm, bd] = birthDate.split("-").map(Number);
+  const [ty, tm, td] = today.split("-").map(Number);
+  return ty - by - (tm < bm || (tm === bm && td < bd) ? 1 : 0);
+}
+
+export function checkUsername(v: string): string | null {
+  return USERNAME_RE.test(v) ? null : `아이디는 ${USERNAME_HINT}입니다.`;
+}
+
+export function checkPassword(pw: string, username = ""): string | null {
+  if (pw.length < 8 || pw.length > 64) return "비밀번호는 8~64자입니다.";
+  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return "비밀번호에 영문과 숫자를 모두 넣어 주세요.";
+  if (username && pw.toLowerCase().includes(username.toLowerCase())) return "비밀번호에 아이디를 넣을 수 없습니다.";
+  return null;
+}
+
+export function checkBirthDate(v: string, today = kstDate()): string | null {
+  if (!validDate(v)) return "생년월일을 YYYY-MM-DD 형식으로 입력해 주세요.";
+  if (v < "1900-01-01" || v > today) return "생년월일이 올바르지 않습니다.";
+  return null;
+}
+
+export interface SignupInput {
+  username: string;
+  password: string;
+  birthDate: string;
+  gender: Gender;
+}
+
+type Invalid = { ok: false; field: string; message: string };
+
+/** 서버용 전체 검사. 통과하면 정리된 값(아이디는 소문자) */
+export function validateSignup(raw: unknown): { ok: true; value: SignupInput } | Invalid {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const username = String(o.username ?? "").trim().toLowerCase();
+  const password = String(o.password ?? "");
+  const birthDate = String(o.birthDate ?? "").trim();
+  const gender = String(o.gender ?? "");
+  const u = checkUsername(username);
+  if (u) return { ok: false, field: "username", message: u };
+  const p = checkPassword(password, username);
+  if (p) return { ok: false, field: "password", message: p };
+  const b = checkBirthDate(birthDate);
+  if (b) return { ok: false, field: "birthDate", message: b };
+  if (!Object.hasOwn(GENDERS, gender)) return { ok: false, field: "gender", message: "성별을 선택해 주세요." };
+  return { ok: true, value: { username, password, birthDate, gender: gender as Gender } };
+}
+
+export function validateLogin(raw: unknown): { ok: true; value: { username: string; password: string } } | Invalid {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const username = String(o.username ?? "").trim().toLowerCase();
+  const password = String(o.password ?? "");
+  if (!USERNAME_RE.test(username)) return { ok: false, field: "username", message: "아이디를 확인해 주세요." };
+  if (!password) return { ok: false, field: "password", message: "비밀번호를 입력해 주세요." };
+  return { ok: true, value: { username, password } };
+}
+
+/** 화면에 내보내는 사용자 정보 */
+export interface PublicUser {
+  username: string;
+  birthDate: string | null;
+  gender: Gender | null;
+  /** 생년월일로 계산한 만 나이 */
+  age: number | null;
+}

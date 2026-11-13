@@ -1,3 +1,4 @@
+import type { Watchlist, WatchKind } from "../watchlist";
 import type {
   ArticleCard,
   ArticleDetail,
@@ -50,4 +51,7 @@ export interface PersonalRepository {
   markAllRead(): Promise<number>;
   getPreferences(): Promise<Preferences>;
   updatePreferences(p: Partial<Preferences>): Promise<Preferences>;
+  /** 관심 국가·관심 종목 (lib/watchlist.ts). `target`은 parseWatchTarget을 통과한 값이어야 한다. */
+  listWatchlist(): Promise<Watchlist>;
+  setWatch(kind: WatchKind, target: string, on: boolean): Promise<{ ok: true; watchlist: Watchlist } | { ok: false; reason: "LIMIT" }>;
 }

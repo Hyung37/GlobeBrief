@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Lang } from "@/lib/contracts/ai";
 import type { Preferences } from "@/lib/contracts/domain";
 import { PUBLIC_DATA_MODE } from "@/lib/public-config";
-import { demoPersonalClient, livePersonalClient, type PersonalClient } from "@/lib/client/personal";
+import { previewPersonalClient, livePersonalClient, type PersonalClient } from "@/lib/client/personal";
 import { ApiClientError } from "@/lib/client/api";
 
 interface AppState {
@@ -24,7 +24,7 @@ const POLL_MS = 60_000;
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const mode = PUBLIC_DATA_MODE;
-  const personal = mode === "demo" ? demoPersonalClient : livePersonalClient;
+  const personal = mode === "demo" ? previewPersonalClient : livePersonalClient;
   const [prefs, setPrefsState] = useState<Preferences>({ display_language: "ko", timezone: "Asia/Seoul" });
   const [signedIn, setSignedIn] = useState<boolean | null>(mode === "demo" ? true : null);
   const [unread, setUnread] = useState(0);

@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import type { ServiceStatus } from "@/lib/contracts/domain";
 import { apiFetch } from "@/lib/client/api";
 import { formatDateTime, LANG_LABEL } from "@/lib/client/format";
-import { demoPersonalClient } from "@/lib/client/personal";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { useApp } from "@/components/providers/AppProvider";
 import { StateBox } from "@/components/shared/ui";
@@ -51,7 +50,7 @@ export default function SettingsPage() {
         ) : (
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
             <dt className="text-muted">데이터 모드</dt>
-            <dd>{status.mode === "demo" ? "예시 데이터 (가상)" : "실제 연동"}</dd>
+            <dd>{status.mode === "demo" ? "시연 모드 (실제 뉴스 연결 준비 중)" : "실제 연동"}</dd>
             <dt className="text-muted">뉴스 분석 국가</dt>
             <dd>{status.news_countries.join(", ")} (사건·관련 국가 기준)</dd>
             <dt className="text-muted">기사·표시 언어</dt>
@@ -67,20 +66,7 @@ export default function SettingsPage() {
       <section className="flex flex-col gap-2 rounded-2xl bg-white p-5 text-sm shadow-[var(--shadow-card)]">
         <h2 className="font-bold">계정</h2>
         {mode === "demo" ? (
-          <>
-            <p className="text-muted">예시 데이터 모드에는 로그인이 없습니다. 관심 목록·알림은 이 브라우저에만 저장됩니다.</p>
-            <button
-              onClick={() => {
-                if (confirm("예시용 관심 목록·피드·알림을 모두 지울까요?")) {
-                  demoPersonalClient.reset();
-                  location.reload();
-                }
-              }}
-              className="w-fit rounded-xl bg-white px-3.5 py-2 font-semibold ring-1 ring-line hover:bg-soft"
-            >
-              예시 데이터 초기화
-            </button>
-          </>
+          <p className="text-muted">시연 모드에는 로그인이 없습니다. 로그인·회원가입과 관심 설정은 실제 계정 저장소(Supabase)가 연결된 뒤 사용할 수 있습니다.</p>
         ) : signedIn ? (
           <button
             onClick={async () => {
