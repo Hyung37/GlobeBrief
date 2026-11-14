@@ -89,6 +89,19 @@ def test_resolver_picks_occurrence_nearest_hint():
     assert fixed.evidence[1].start == 8
 
 
+def test_resolver_fixes_end_past_the_field_when_the_quote_is_exact():
+    # Real failure (11/15, yna RSS): the model quoted the whole title correctly but ended the
+    # range one code point past its length. Python slicing clamps, so the quote looked exact and
+    # was left unresolved, then validation rejected the range.
+    request = AnalyzeRequest.model_validate(base_request())
+    title = request.article.title
+    out = good_output()
+    out["evidence"][0].update(field="title", start=0, end=len(title) + 1, quote=title)
+    fixed = resolve_offsets(ModelOutput.model_validate(out), title, request.article.text)
+    assert (fixed.evidence[0].start, fixed.evidence[0].end) == (0, len(title))
+    assert "EVIDENCE_OUT_OF_RANGE" not in codes(validate_output(request, request.article.text, fixed))
+
+
 def test_quote_not_in_source_fails_even_after_resolver():
     request = AnalyzeRequest.model_validate(base_request())
     out = good_output()

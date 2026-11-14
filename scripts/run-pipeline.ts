@@ -20,6 +20,7 @@ import { decideDelivery, type DeliveryInterest } from "../lib/pipeline/delivery"
 import { callAnalyze, AiCallError } from "../lib/pipeline/ai-client";
 import { afterFailure, nextRetryAt } from "../lib/pipeline/retry";
 import { gdeltProvider } from "../lib/providers/news/gdelt";
+import { combineProviders, rssProvider } from "../lib/providers/news/rss";
 import { fixtureNewsProvider } from "../lib/providers/news/fixture";
 import type { NewsProvider, RawArticle } from "../lib/providers/news/types";
 
@@ -41,13 +42,20 @@ const providerName = argValue("--provider") ?? process.env.NEWS_PROVIDER ?? "gde
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const log = (event: string, data: Record<string, unknown> = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), event, ...data }));
 
-function provider(): NewsProvider {
-  if (providerName === "gdelt") return gdeltProvider();
-  if (providerName === "fixture") {
+function oneProvider(name: string): NewsProvider {
+  if (name === "gdelt") return gdeltProvider();
+  if (name === "rss") return rssProvider();
+  if (name === "fixture") {
     if (!DRY) throw new Error("fixture provider is synthetic: allowed only with --dry-run");
     return fixtureNewsProvider;
   }
-  throw new Error(`unknown NEWS_PROVIDER ${providerName}`);
+  throw new Error(`unknown NEWS_PROVIDER ${name}`);
+}
+
+/** NEWS_PROVIDER may list several sources, e.g. "rss,gdelt". */
+function provider(): NewsProvider {
+  const names = providerName.split(",").map((s) => s.trim()).filter(Boolean);
+  return names.length === 1 ? oneProvider(names[0]) : combineProviders(names.map(oneProvider));
 }
 
 interface Prepared extends RawArticle {

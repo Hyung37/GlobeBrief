@@ -21,6 +21,22 @@
 
 **결론**: 한국어·영어 샘플 각 3건 확보(TRD §5.1-1) **미완료**. 다른 네트워크/시간대에서 `npm run pipeline -- --once --dry-run` 재실행 필요. 본문이 필요하면 발행처 RSS나 승인된 뉴스 API를 별도로 결정해야 한다(임의 URL 크롤러는 만들지 않음).
 
+## 뉴스: 언론사 RSS (2026-11-15~, [ADR 0006](adr/0006-rss-news-source.md))
+
+어댑터 `lib/providers/news/rss.ts` (테스트 `tests/unit/rss.test.ts`). `NEWS_PROVIDER=rss,gdelt`로 GDELT와 함께 쓴다. 키 없음. 제목·링크·발행 시각·피드 요약문·이미지 링크만 저장하고 기사 페이지는 가져오지 않는다.
+
+| 언론사 | 피드 | 언어 | 분야 | 지구본 임시 국가 |
+| --- | --- | --- | --- | --- |
+| 연합뉴스 | `yna.co.kr/rss/economy.xml`, `international.xml` | ko | 경제 / 미지정 | KR / - |
+| 한국경제 | `hankyung.com/feed/economy`, `international` (요약문 없음 → 제목만) | ko | 경제 / 미지정 | KR / - |
+| 매일경제 | `mk.co.kr/rss/30100041/`(경제), `30300018/`(국제) | ko | 경제 / 미지정 | KR / - |
+| Yonhap English | `en.yna.co.kr/RSS/news.xml` | en | 미지정 | KR |
+| The Korea Herald | `koreaherald.com/rss/newsAll` | en | 미지정 | KR |
+| BBC | `feeds.bbci.co.uk/news/business/rss.xml` | en | 경제 | - |
+| CNBC | `cnbc.com/id/20910258/…`(Economy), `100727362/…`(International) | en | 경제 / 미지정 | US / - |
+
+**2026-11-15 확인**: 11개 모두 HTTP 200·UTF-8. 첫 실제 수집 245건(ko 183·en 62), 발행 시각 245건 모두 있음, 요약문 201건. 시각 형식 `+0900`·`+09:00`·`GMT` 모두 처리.
+
 ## 시장: Alpha Vantage TIME_SERIES_DAILY
 
 | 항목 | 내용 |

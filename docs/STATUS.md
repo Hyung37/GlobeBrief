@@ -1,3 +1,19 @@
+# STATUS — 2026-11-15
+
+## 2026-11-15 확인
+
+| 검사 | 결과 |
+| --- | --- |
+| 알림 수정 후 수집 | 11/14 01:09 이후 자동 수집 5회 모두 새 기사 0건 — GDELT가 6개 쿼리 전부 429/fetch failed. 직접 단건 요청도 429. 알림 0건은 규칙이 아니라 기사가 없어서였음 |
+| **RSS 추가** ([ADR 0006](adr/0006-rss-news-source.md)) | `lib/providers/news/rss.ts` + 테스트 9개(먼저 작성, 1개 실패 → 태그 제거 수정). 피드 11개 응답 확인. `--provider rss --dry-run`: 245건(ko 183·en 62), 발행 시각 245/245, 요약문 201 |
+| RSS live 수집 | 245건 저장. 첫 분석 20건 중 10건 검증 실패(`EVIDENCE_OUT_OF_RANGE` 8) |
+| **분석 버그 수정** | 원인: 인용문은 제목과 정확히 같은데 끝 위치가 길이+1 → 파이썬 슬라이스가 범위를 잘라 같다고 판단해 `resolve_offsets`가 위치 보정을 건너뜀. `tests/test_validate.py`에 재현 테스트 먼저(실패 확인) → 범위 확인 추가. `services/ai` pytest 전체 통과. 다음 실행 분석 성공 15/20(남은 실패: `NUMBER_NOT_IN_SOURCE` 2 — "2천조원"→"2,000 trillion" 같은 한국어 단위 숫자, `EVIDENCE_NOT_IN_SOURCE` 1) |
+| **첫 알림** | 알림 8건 생성: 시연 계정 A 4건(미국·엔비디아), B 4건. 같은 기사의 여러 관심 대상은 한 알림으로 묶임. 피드 A 14·B 74 |
+| 설정 | 워크플로·`.env.example`·로컬 `NEWS_PROVIDER=rss,gdelt`. `npm run test` 138개·`tsc`·eslint 통과 |
+| 남은 것 | Push 후 GitHub 자동 수집에서 RSS 동작 확인, 간접 연결(관계 자료 대기), 한국어 단위 숫자 검증 규칙(MVP 후 검토) |
+
+---
+
 # STATUS — 2026-11-14
 
 > MVP 발표(11/18) 준비 계획과 관계 자료 양식: [MVP_발표준비.md](MVP_발표준비.md)

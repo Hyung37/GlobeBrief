@@ -140,7 +140,10 @@ def resolve_offsets(output: ModelOutput, title: str, analyzed_text: str | None) 
     fixed: list[Evidence] = []
     for ev in output.evidence:
         source = title if ev.field == "title" else analyzed_text
-        if source is not None and source[ev.start : ev.end] != ev.quote:
+        # Slicing clamps out-of-range ends, so check the bounds too or an exact quote with a
+        # range past the field is never relocated.
+        in_bounds = source is not None and 0 <= ev.start <= ev.end <= len(source)
+        if source is not None and (not in_bounds or source[ev.start : ev.end] != ev.quote):
             found = _locate(source, ev.quote, ev.start)
             if found is not None:
                 ev = ev.model_copy(update={"start": found[0], "end": found[1]})
