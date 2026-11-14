@@ -10,7 +10,10 @@
 | **분석 버그 수정** | 원인: 인용문은 제목과 정확히 같은데 끝 위치가 길이+1 → 파이썬 슬라이스가 범위를 잘라 같다고 판단해 `resolve_offsets`가 위치 보정을 건너뜀. `tests/test_validate.py`에 재현 테스트 먼저(실패 확인) → 범위 확인 추가. `services/ai` pytest 전체 통과. 다음 실행 분석 성공 15/20(남은 실패: `NUMBER_NOT_IN_SOURCE` 2 — "2천조원"→"2,000 trillion" 같은 한국어 단위 숫자, `EVIDENCE_NOT_IN_SOURCE` 1) |
 | **첫 알림** | 알림 8건 생성: 시연 계정 A 4건(미국·엔비디아), B 4건. 같은 기사의 여러 관심 대상은 한 알림으로 묶임. 피드 A 14·B 74 |
 | 설정 | 워크플로·`.env.example`·로컬 `NEWS_PROVIDER=rss,gdelt`. `npm run test` 138개·`tsc`·eslint 통과 |
-| 남은 것 | Push 후 GitHub 자동 수집에서 RSS 동작 확인, 간접 연결(관계 자료 대기), 한국어 단위 숫자 검증 규칙(MVP 후 검토) |
+| GitHub 수집(RSS) | `News pipeline` 수동 실행(#107) 성공: GitHub 러너에서 RSS 248건 수신(오류는 GDELT 5개뿐), 중복 제외 1건 신규, 알림 누적 14(시연 계정 A 7) |
+| **관계 자료** | 공식 출처 9개 조사·페이지 직접 확인 → [관계자료.md](관계자료.md), SQL `supabase/relations/20261115_relations.sql`. 사용자 승인 후 DB 입력(approved·synthetic=false 9건). 롤백 시험으로 SQL 먼저 검증 |
+| **간접 연결 확인** | 관계 포함 실제 기사 3건 직접 분석: "삼전닉스" 기사 → SK하이닉스 간접(high, `rel-sk-hynix-supplies-nvidia`)·삼성전자 간접(medium, `rel-samsung-elec-semiconductor`) **검증 통과**, "中 엔비디아 칩 의존" → 반도체 간접 통과, 제목만 있는 기사의 간접 시도는 `TITLE_ONLY_INDIRECT`로 거부(규칙대로). 직접 호출이라 DB 미저장 — 이후 수집분부터 반영 |
+| 남은 것 | 자동 수집에서 간접 연결 피드·알림 실제 생성 확인, 한국어 단위 숫자 검증 규칙(MVP 후 검토) |
 
 ---
 
