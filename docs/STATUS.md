@@ -13,7 +13,10 @@
 | GitHub 수집(RSS) | `News pipeline` 수동 실행(#107) 성공: GitHub 러너에서 RSS 248건 수신(오류는 GDELT 5개뿐), 중복 제외 1건 신규, 알림 누적 14(시연 계정 A 7) |
 | **관계 자료** | 공식 출처 9개 조사·페이지 직접 확인 → [관계자료.md](관계자료.md), SQL `supabase/relations/20261115_relations.sql`. 사용자 승인 후 DB 입력(approved·synthetic=false 9건). 롤백 시험으로 SQL 먼저 검증 |
 | **간접 연결 확인** | 관계 포함 실제 기사 3건 직접 분석: "삼전닉스" 기사 → SK하이닉스 간접(high, `rel-sk-hynix-supplies-nvidia`)·삼성전자 간접(medium, `rel-samsung-elec-semiconductor`) **검증 통과**, "中 엔비디아 칩 의존" → 반도체 간접 통과, 제목만 있는 기사의 간접 시도는 `TITLE_ONLY_INDIRECT`로 거부(규칙대로). 직접 호출이라 DB 미저장 — 이후 수집분부터 반영 |
-| 남은 것 | 자동 수집에서 간접 연결 피드·알림 실제 생성 확인, 한국어 단위 숫자 검증 규칙(MVP 후 검토) |
+| **시연 화면 점검** (Playwright, live, 1440px) | 팀원의 새 로그인은 **아이디 → `아이디@users.globebrief.invalid`** 방식이라 이메일로 만든 테스트 계정이 로그인 불가 → 같은 계정의 로그인 주소·profiles.username만 변경: A=`globebrief_demo`, B=`globebrief_test_b`(비밀번호·관심·알림 유지, `.env.test.local` 갱신). 로그인 → 관심 설정(뉴스 알림 대상 4/10) → 피드(연결 이유 보기·왜 이 소식을 받았나요) → 알림 17건(이유 포함) → 시장(코스피·코스닥·환율, 11/13 종가) → 지구본 모두 동작 |
+| **분석 읽기 정책 버그** | 기사 상세에 AI 요약·근거·번역이 안 나옴 → API `analysis: null`. 원인: `analysis_read` 정책의 `a.latest_analysis_id = id`가 EXISTS 안에서 `a.id`로 해석돼 항상 거짓(10/14 init부터, demo에선 안 드러남). `tests/unit/rls-policies.test.ts` 먼저(실패 확인) → 마이그레이션 `20261115000000_fix_analysis_read_policy.sql` DB 적용. anon·authenticated 모두 성공 분석 186건 조회 가능, 실패 분석은 계속 비공개. 기사 상세에 AI 요약·모델·번역·연결 근거(원문 인용) 표시 확인. `npm run test` 141개·tsc·eslint 통과 |
+| 간접 연결 (자동 수집) | 관계 입력 후 자동 수집 분석에서 간접 매칭 10건(기사 7건). 시연 계정 피드에 SK하이닉스·반도체 간접(medium) 기사 들어옴 |
+| 남은 것 | AI 브리핑 화면은 "준비 중" 문구(시연에서 제외 권장), 로그인 전 `/api/me/preferences` 401 콘솔 오류(무해), 한국어 단위 숫자 검증 규칙(MVP 후 검토) |
 
 ---
 
