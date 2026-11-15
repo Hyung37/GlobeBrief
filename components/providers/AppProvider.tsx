@@ -5,6 +5,7 @@ import type { Preferences } from "@/lib/contracts/domain";
 import { PUBLIC_DATA_MODE } from "@/lib/public-config";
 import { previewPersonalClient, livePersonalClient, type PersonalClient } from "@/lib/client/personal";
 import { ApiClientError } from "@/lib/client/api";
+import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 interface AppState {
   mode: "demo" | "live";
@@ -22,6 +23,20 @@ const Ctx = createContext<AppState | null>(null);
 
 const POLL_MS = 60_000;
 
+/**
+ * Logged-out visitors have no Supabase session cookie, so skip /api/me/preferences (it would
+ * answer 401 and show as a console error). Only a hint: the server still checks the session.
+ */
+async function hasBrowserSession(mode: "demo" | "live"): Promise<boolean> {
+  if (mode === "demo") return true;
+  try {
+    const { data } = await getSupabaseBrowserClient().auth.getSession();
+    return data.session !== null;
+  } catch {
+    return true; // can't tell → ask the server as before
+  }
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const mode = PUBLIC_DATA_MODE;
   const personal = mode === "demo" ? previewPersonalClient : livePersonalClient;
@@ -32,9 +47,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    personal
-      .getPreferences()
+    hasBrowserSession(mode)
+      .then((maybeSignedIn) => {
+        if (!maybeSignedIn) {
+          if (!cancelled) setSignedIn(false);
+          return null;
+        }
+        return personal.getPreferences();
+      })
       .then((p) => {
+        if (!p) return;
         if (cancelled) return;
         setPrefsState(p);
         setSignedIn(true);
@@ -45,7 +67,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [personal]);
+  }, [mode, personal]);
 
   const refreshUnread = useCallback(() => setTick((t) => t + 1), []);
 

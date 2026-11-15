@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseGdeltResponse } from "@/lib/providers/news/gdelt";
+import { DEFAULT_QUERIES, gdeltProvider, parseGdeltResponse } from "@/lib/providers/news/gdelt";
 import { parseDaily } from "@/lib/providers/market/alphavantage";
 import { afterFailure, nextRetryAt } from "@/lib/pipeline/retry";
 
@@ -28,6 +28,50 @@ describe("GDELT parsing", () => {
 
   it("empty object → no articles", () => {
     expect(parseGdeltResponse("{}", Q)).toEqual([]);
+  });
+});
+
+// GDELT throttles per IP. Since 11/13 every query was refused, and each run still waited out all
+// six queries (6 s spacing + up to 30 s timeouts), burning Actions minutes on a private repo.
+describe("GDELT provider stops early when throttled", () => {
+  const window = { since: new Date("2026-11-14T00:00:00Z"), until: new Date("2026-11-15T00:00:00Z") };
+  const ok = JSON.stringify({ articles: [] });
+
+  it("skips the remaining queries after the first rate-limit answer", async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls++;
+      return new Response("Please limit requests to one every 5 seconds", { status: 429 });
+    }) as unknown as typeof fetch;
+    const res = await gdeltProvider(DEFAULT_QUERIES, fetchImpl, 0).fetch(window);
+    expect(calls).toBe(1);
+    expect(res.errors[0]).toMatch(/GDELT_RATE_LIMITED/);
+    expect(res.errors.slice(1).every((e) => e.endsWith("GDELT_SKIPPED"))).toBe(true);
+    expect(res.errors).toHaveLength(DEFAULT_QUERIES.length);
+  });
+
+  it("skips the rest after two failures in a row, but not after one", async () => {
+    const outcomes = ["fail", "ok", "fail", "fail"];
+    let calls = 0;
+    const fetchImpl = (async () => {
+      const o = outcomes[calls++] ?? "ok";
+      if (o === "fail") throw new TypeError("fetch failed");
+      return new Response(ok, { status: 200 });
+    }) as unknown as typeof fetch;
+    const res = await gdeltProvider(DEFAULT_QUERIES, fetchImpl, 0).fetch(window);
+    expect(calls).toBe(4);
+    expect(res.errors.filter((e) => e.endsWith("GDELT_SKIPPED"))).toHaveLength(DEFAULT_QUERIES.length - 4);
+  });
+
+  it("runs every query when GDELT answers normally", async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls++;
+      return new Response(ok, { status: 200 });
+    }) as unknown as typeof fetch;
+    const res = await gdeltProvider(DEFAULT_QUERIES, fetchImpl, 0).fetch(window);
+    expect(calls).toBe(DEFAULT_QUERIES.length);
+    expect(res.errors).toEqual([]);
   });
 });
 

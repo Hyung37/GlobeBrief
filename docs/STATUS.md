@@ -16,7 +16,12 @@
 | **시연 화면 점검** (Playwright, live, 1440px) | 팀원의 새 로그인은 **아이디 → `아이디@users.globebrief.invalid`** 방식이라 이메일로 만든 테스트 계정이 로그인 불가 → 같은 계정의 로그인 주소·profiles.username만 변경: A=`globebrief_demo`, B=`globebrief_test_b`(비밀번호·관심·알림 유지, `.env.test.local` 갱신). 로그인 → 관심 설정(뉴스 알림 대상 4/10) → 피드(연결 이유 보기·왜 이 소식을 받았나요) → 알림 17건(이유 포함) → 시장(코스피·코스닥·환율, 11/13 종가) → 지구본 모두 동작 |
 | **분석 읽기 정책 버그** | 기사 상세에 AI 요약·근거·번역이 안 나옴 → API `analysis: null`. 원인: `analysis_read` 정책의 `a.latest_analysis_id = id`가 EXISTS 안에서 `a.id`로 해석돼 항상 거짓(10/14 init부터, demo에선 안 드러남). `tests/unit/rls-policies.test.ts` 먼저(실패 확인) → 마이그레이션 `20261115000000_fix_analysis_read_policy.sql` DB 적용. anon·authenticated 모두 성공 분석 186건 조회 가능, 실패 분석은 계속 비공개. 기사 상세에 AI 요약·모델·번역·연결 근거(원문 인용) 표시 확인. `npm run test` 141개·tsc·eslint 통과 |
 | 간접 연결 (자동 수집) | 관계 입력 후 자동 수집 분석에서 간접 매칭 10건(기사 7건). 시연 계정 피드에 SK하이닉스·반도체 간접(medium) 기사 들어옴 |
-| 남은 것 | AI 브리핑 화면은 "준비 중" 문구(시연에서 제외 권장), 로그인 전 `/api/me/preferences` 401 콘솔 오류(무해), 한국어 단위 숫자 검증 규칙(MVP 후 검토) |
+| **GDELT 조기 중단** | 11/13부터 GDELT가 전부 거부하는데도 매 실행 6개 쿼리를 다 기다려 Actions 시간 낭비. 첫 `GDELT_RATE_LIMITED` 또는 연속 2회 실패면 나머지는 `GDELT_SKIPPED`로 건너뜀(`gdelt.ts`). `providers-retry.test.ts` 3개 먼저 작성 |
+| **최신 기사부터 분석** | 하루 RSS 약 250건 > 분석 상한 100건이라 오래된 순 처리로는 오늘 기사가 분석 안 됨(대기 339). `claim_jobs`를 `created_at desc`로(`20261115120000_claim_newest_first.sql`, 다른 조건·권한 동일). `tests/unit/jobs.test.ts` 먼저(실패 확인) → DB 적용. 롤백 시험: 5건 가져온 것이 남은 대기 건보다 모두 최신, 롤백 후 잔여 0 |
+| **한국어 단위 숫자 검증** | 실패 사례 확인: "4억"→400 million, "5천800만달러"→58 million, "4조6천억"→4.6 trillion, "271억원"→27.1 billion, "1천681가구"→1,681, "4시간반"→4.5. 단위가 붙은 금액은 **값으로 비교**(Python `validate.py` `source_numbers`/`claimed_numbers`, TS `text.ts` `sourceNumbers`/`claimedNumbers`). 자릿수 틀림("4억"→400 billion)·없는 숫자(670조→470)는 계속 거부. 공통 사례 22개 `fixtures/number-units.json`을 양쪽 테스트가 같이 사용(먼저 작성, 실패 확인) |
+| **로그인 전 401 오류** | 로그인 확인용 `/api/me/preferences` 요청을 브라우저 세션이 없으면 보내지 않음(`AppProvider.tsx`; 서버 인증은 그대로). Playwright: 로그아웃 상태 `/api/me/*` 요청 0·콘솔 오류 0, 시연 계정 로그인 시 preferences·notifications 200 |
+| 검사 | `npm run test` 170개·`tsc`·eslint·`services/ai` pytest 146개 통과. build·e2e는 미실행 |
+| 남은 것 | AI 브리핑 화면은 "준비 중" 문구(시연에서 제외 권장) |
 
 ---
 

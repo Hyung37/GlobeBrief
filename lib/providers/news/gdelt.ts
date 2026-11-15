@@ -80,13 +80,20 @@ export function parseGdeltResponse(text: string, query: Query): RawArticle[] {
   return out;
 }
 
-export function gdeltProvider(queries: Query[] = DEFAULT_QUERIES, fetchImpl: typeof fetch = fetch): NewsProvider {
+export function gdeltProvider(queries: Query[] = DEFAULT_QUERIES, fetchImpl: typeof fetch = fetch, intervalMs = MIN_INTERVAL_MS): NewsProvider {
   return {
     name: "gdelt-doc",
     async fetch({ since, until }) {
       const result: FetchResult = { articles: [], saturated: false, errors: [] };
+      // GDELT throttles per IP: once it refuses, the rest of this run would only wait and fail.
+      let stop = false;
+      let failuresInRow = 0;
       for (const [i, q] of queries.entries()) {
-        if (i > 0) await sleep(MIN_INTERVAL_MS);
+        if (stop) {
+          result.errors.push(`${q.country}/${q.lang}: GDELT_SKIPPED`);
+          continue;
+        }
+        if (i > 0) await sleep(intervalMs);
         const url = new URL("https://api.gdeltproject.org/api/v2/doc/doc");
         url.searchParams.set("query", `${q.q} ${LANG_FILTER[q.lang]}`);
         url.searchParams.set("mode", "artlist");
@@ -103,8 +110,12 @@ export function gdeltProvider(queries: Query[] = DEFAULT_QUERIES, fetchImpl: typ
           const items = parseGdeltResponse(text, q);
           if (items.length >= MAX_RECORDS) result.saturated = true;
           result.articles.push(...items);
+          failuresInRow = 0;
         } catch (e) {
-          result.errors.push(`${q.country}/${q.lang}: ${e instanceof Error ? e.message : String(e)}`);
+          const message = e instanceof Error ? e.message : String(e);
+          result.errors.push(`${q.country}/${q.lang}: ${message}`);
+          failuresInRow++;
+          if (message === "GDELT_RATE_LIMITED" || failuresInRow >= 2) stop = true;
         }
       }
       return result;

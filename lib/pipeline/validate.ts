@@ -1,5 +1,5 @@
 import { AnalyzeResponse, type AnalyzeRequest } from "../contracts/ai";
-import { cpSlice, extractNumbers } from "./text";
+import { claimedNumbers, cpSlice, sourceNumbers } from "./text";
 
 export interface ValidationIssue {
   code: string;
@@ -98,8 +98,8 @@ export function validateAnalysis(req: AnalyzeRequest, raw: unknown): { ok: boole
   }
 
   // 7. numbers must come from the source
-  const sourceNumbers = new Set(extractNumbers(`${article.title}\n${article.text ?? ""}`));
-  const foreign = (s: string) => extractNumbers(s).filter((n) => !sourceNumbers.has(n));
+  const allowed = new Set(sourceNumbers(`${article.title}\n${article.text ?? ""}`));
+  const foreign = (s: string) => claimedNumbers(s).filter((n) => !allowed.has(n));
   for (const s of res.summaries) {
     for (const kp of s.key_points) {
       const bad = foreign(kp);

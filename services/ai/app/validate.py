@@ -55,6 +55,81 @@ def extract_numbers(text: str | None) -> set[str]:
     return found
 
 
+# Amounts written with scale units are compared by value, so "4억" (Korean) and "400 million"
+# (English) are the same number, while "400 billion" is not. Mirrors lib/pipeline/text.ts;
+# shared cases in fixtures/number-units.json.
+_AMOUNT_NUM = r"\d+(?:,\d{3})*(?:\.\d+)?"
+_KO_UNIT = r"(?:[천백][만억조]?|[만억조])"
+# Groups like "4조", "6천억", "5천", "800만"; a space between groups only if another group follows;
+# trailing digits ("1천681") only directly after a unit. "제1조" is an article number.
+_KO_AMOUNT_RE = re.compile(
+    rf"(?<![제\d.,])(?:{_AMOUNT_NUM}{_KO_UNIT}(?: (?={_AMOUNT_NUM}{_KO_UNIT}))?)+(?:{_AMOUNT_NUM})?"
+)
+_KO_GROUP_RE = re.compile(rf"({_AMOUNT_NUM})([천백])?([만억조])?")
+_EN_AMOUNT_RE = re.compile(rf"({_AMOUNT_NUM})\s?(thousand|million|billion|trillion|bn|tn)(?![A-Za-z])", re.IGNORECASE)
+_HALF_RE = re.compile(rf"({_AMOUNT_NUM})(시간|년|개월|달|주|배)반")
+
+_SMALL = {"천": 3, "백": 2}
+_BIG = {"만": 4, "억": 8, "조": 12}
+_EN_SCALE = {"thousand": 3, "million": 6, "billion": 9, "trillion": 12, "bn": 9, "tn": 12}
+_MICRO = 10**6  # values are kept as integer millionths so Python and TS agree exactly
+
+
+def _micro(num: str, exp: int = 0) -> int:
+    """'1.5', 9 → 1.5e9 in millionths (decimals beyond 6 places are dropped)."""
+    integer, _, fraction = num.replace(",", "").partition(".")
+    return int(integer + fraction[:6].ljust(6, "0")) * 10**exp
+
+
+def _format_micro(v: int) -> str:
+    integer, fraction = divmod(v, _MICRO)
+    frac = str(fraction).rjust(6, "0").rstrip("0")
+    return f"{integer}.{frac}" if frac else str(integer)
+
+
+def _ko_amount(text: str) -> int:
+    total = group = 0
+    for m in _KO_GROUP_RE.finditer(text):
+        num, small, big = m.groups()
+        value = _micro(num, _SMALL[small]) if small else _micro(num)
+        if big:
+            total += (group + value) * 10 ** _BIG[big]
+            group = 0
+        else:
+            group += value
+    return total + group
+
+
+def _amounts(text: str) -> tuple[set[str], str]:
+    """(values of unit amounts, text with those amounts blanked out)."""
+    found: set[str] = set()
+
+    def take(value: int) -> str:
+        found.add(_format_micro(value))
+        return " "
+
+    text = _KO_AMOUNT_RE.sub(lambda m: take(_ko_amount(m.group(0))), text)
+    text = _EN_AMOUNT_RE.sub(lambda m: take(_micro(m.group(1), _EN_SCALE[m.group(2).lower()])), text)
+    text = _HALF_RE.sub(lambda m: take(_micro(m.group(1)) + _MICRO // 2), text)
+    return found, text
+
+
+def source_numbers(text: str | None) -> set[str]:
+    """Numbers a summary may use: every bare number plus the value of every unit amount."""
+    if not text:
+        return set()
+    folded = unicodedata.normalize("NFKC", text)
+    return extract_numbers(folded) | _amounts(folded)[0]
+
+
+def claimed_numbers(text: str | None) -> set[str]:
+    """Numbers a summary states: unit amounts by value, other numbers as written."""
+    if not text:
+        return set()
+    values, rest = _amounts(unicodedata.normalize("NFKC", text))
+    return values | extract_numbers(rest)
+
+
 # --------------------------------------------------------------------------- rules
 
 
@@ -169,14 +244,14 @@ def validate_output(
                 issues.append(_issue("TITLE_ONLY_TRANSLATION_TEXT", f"translations[{i}].text must be null for title_only"))
 
     # ---- Rule 7: numbers must come from the source ------------------------------------
-    source_numbers = extract_numbers(article.title) | extract_numbers(analyzed_text)
+    allowed = source_numbers(article.title) | source_numbers(analyzed_text)
     for i, s in enumerate(output.summaries):
         for j, point in enumerate(s.key_points):
-            extra = extract_numbers(point) - source_numbers
+            extra = claimed_numbers(point) - allowed
             if extra:
                 issues.append(_issue("NUMBER_NOT_IN_SOURCE", f"summaries[{i}].key_points[{j}] has numbers not in source: {sorted(extra)}"))
     for i, t in enumerate(output.translations):
-        extra = (extract_numbers(t.title) | extract_numbers(t.text)) - source_numbers
+        extra = (claimed_numbers(t.title) | claimed_numbers(t.text)) - allowed
         if extra:
             issues.append(_issue("NUMBER_NOT_IN_SOURCE", f"translations[{i}] has numbers not in source: {sorted(extra)}"))
 

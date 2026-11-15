@@ -132,6 +132,14 @@ describe("validateAnalysis", () => {
     expect(codes(validateAnalysis(req(), res({ summaries: s })))).toContain("NUMBER_NOT_IN_SOURCE");
   });
 
+  it("accepts the same amount written with Korean units, rejects a wrong scale", () => {
+    const r = req({ text: `${TEXT} The deal is worth $1.5 billion.` });
+    const ok = [{ language: "ko" as const, title: "t", key_points: ["계약 규모 15억 달러"], evidence_refs: [] }];
+    const bad = [{ language: "ko" as const, title: "t", key_points: ["계약 규모 1.5억 달러"], evidence_refs: [] }];
+    expect(codes(validateAnalysis(r, res({ summaries: ok })))).not.toContain("NUMBER_NOT_IN_SOURCE");
+    expect(codes(validateAnalysis(r, res({ summaries: bad })))).toContain("NUMBER_NOT_IN_SOURCE");
+  });
+
   it("rejects unknown entities and non-ISO country codes", () => {
     const c = codes(
       validateAnalysis(

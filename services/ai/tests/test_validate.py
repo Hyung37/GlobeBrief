@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from app.analyzer import resolve_offsets
 from app.schemas import AnalyzeRequest, ModelOutput
-from app.validate import extract_numbers, validate_output
+from app.validate import claimed_numbers, extract_numbers, source_numbers, validate_output
 from tests.conftest import TEXT, TITLE, base_request, good_output
 
 
@@ -297,6 +300,34 @@ def test_reformatted_source_number_passes():
     out["summaries"][1]["key_points"].append("Revenue of 1,234 hundred-million won")
     assert run(req=req, out=out) == []
 
+
+
+# Korean amounts are written with 만/억/조 units ("4억", "5천800만"); English uses
+# million/billion ("400 million"). The same amount must be accepted in either form, and a wrong
+# scale must still fail. Cases are shared with tests/unit/number-units.test.ts.
+NUMBER_UNIT_CASES = json.loads((Path(__file__).resolve().parents[3] / "fixtures" / "number-units.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", NUMBER_UNIT_CASES, ids=[c["why"] for c in NUMBER_UNIT_CASES])
+def test_number_units(case):
+    extra = claimed_numbers(case["claim"]) - source_numbers(case["source"])
+    assert (not extra) == case["ok"], f"{case['claim']!r} vs {case['source']!r}: extra {sorted(extra)}"
+
+
+def test_korean_amount_translated_to_english_passes():
+    req = base_request()
+    req["article"]["text"] = TEXT + " 순이익은 4조6천억원이다."
+    out = good_output()
+    out["summaries"][1]["key_points"].append("Net profit was 4.6 trillion won")
+    assert run(req=req, out=out) == []
+
+
+def test_korean_amount_with_wrong_scale_fails():
+    req = base_request()
+    req["article"]["text"] = TEXT + " 순이익은 4조6천억원이다."
+    out = good_output()
+    out["summaries"][1]["key_points"].append("Net profit was 4.6 billion won")
+    assert "NUMBER_NOT_IN_SOURCE" in codes(run(req=req, out=out))
 
 # ---- Rule 8 -----------------------------------------------------------------------------
 
