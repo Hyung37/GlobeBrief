@@ -3,17 +3,22 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useApi } from "@/lib/client/hooks";
 import { useAccount } from "@/lib/client/account";
 import { COUNTRY_BY_CODE } from "@/lib/countries";
+import { nextSelection } from "@/lib/globe/select";
 import type { Quote } from "@/lib/quotes/types";
 import { Flag } from "../shared/Flag";
 import type { GlobeCommand, GlobeLabel } from "./BriefGlobe";
 import { COUNTRY_BENCHMARKS, CountryCard, isMarketCountry, MARKET_COUNTRIES, type CountryTab } from "./CountryCard";
 import { fmtPrice, MarketTile, Pending, StockRow, stockHref } from "./market";
 import { CategoryChips, IssueTicker, NewsListState, useNews } from "./news";
+import { useAutoRotate } from "./useAutoRotate";
 import type { Category } from "@/lib/contracts/domain";
+
+/** 둘러보기: 들어가면 바로 천천히 자동 회전, 조작하면 멈추고 이만큼 조작이 없으면 다시 회전 */
+const AUTO_ROTATE_IDLE_MS = 30_000;
 
 const BriefGlobe = dynamic(() => import("./BriefGlobe"), {
   ssr: false,
@@ -62,10 +67,9 @@ export function HomeDashboard() {
   const news = useNews({ category: newsCategory, limit: 8 });
   const latest = useNews({ limit: 10 });
 
-  // ?country 없음 → 첫 관심 국가(없으면 한국)를 연다. ?country= (빈 값) → 닫힘.
-  const fallback = me.countries[0] ?? "KR";
+  // 시작 화면은 전체 지구본, 선택 없음. ?country=JP 처럼 주소에 있을 때만 그 나라를 연다 (빈 값도 선택 없음).
   const raw = sp.get("country");
-  const selected = raw === null ? fallback : raw ? raw.toUpperCase() : null;
+  const selected = raw ? raw.toUpperCase() : null;
   const valid = selected && COUNTRY_BY_CODE.has(selected) ? selected : null;
   const tabParam = sp.get("tab") as CountryTab | null;
   const tab: CountryTab = tabParam && TAB_IDS.includes(tabParam) ? tabParam : valid && isMarketCountry(valid) ? "market" : "info";
@@ -94,7 +98,16 @@ export function HomeDashboard() {
   }
 
   const select = useCallback((code: string) => setQuery({ country: code, tab: null }), [setQuery]);
-  const close = useCallback(() => setQuery({ country: "", tab: null }), [setQuery]);
+  const close = useCallback(() => setQuery({ country: null, tab: null }), [setQuery]);
+  // 지구본에서 이미 선택한 나라를 다시 누르면 선택 취소 (국가 카드 ✕와 같음)
+  const toggleCountry = useCallback(
+    (code: string) => {
+      const next = nextSelection(valid, code);
+      if (next) select(next);
+      else close();
+    },
+    [valid, close, select],
+  );
 
   const [failure, setFailure] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
@@ -107,6 +120,54 @@ export function HomeDashboard() {
     return () => cancelAnimationFrame(id);
   }, []);
   const onFailure = useCallback((r: string) => setFailure(r), []);
+
+  // ── 둘러보기: 지구본만 브라우저 창 가득(우주 배경). 같은 지구본을 그대로 키우므로 보던 위치·선택이 유지된다.
+  const [explore, setExplore] = useState(false);
+  const [autoRotateOn, setAutoRotateOn] = useState(true);
+  const { rotating, play, pause, stop } = useAutoRotate(explore, autoRotateOn, AUTO_ROTATE_IDLE_MS);
+  const enterExplore = () => {
+    setExplore(true);
+    if (autoRotateOn) play(); // 들어가자마자 회전
+  };
+  const exitExplore = useCallback(() => {
+    setExplore(false);
+    stop();
+  }, [stop]);
+  const toggleAutoRotate = () => {
+    const on = !autoRotateOn;
+    setAutoRotateOn(on);
+    if (on) play(); // 다시 켜면 바로 회전 (끌 때는 버튼을 누른 입력으로 이미 멈춤)
+  };
+  const enterBtn = useRef<HTMLButtonElement>(null);
+  const exitBtn = useRef<HTMLButtonElement>(null);
+  const wasExploring = useRef(false);
+  useEffect(() => {
+    if (!explore) {
+      if (wasExploring.current) enterBtn.current?.focus();
+      wasExploring.current = false;
+      return;
+    }
+    wasExploring.current = true;
+    exitBtn.current?.focus();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") exitExplore();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [explore, exitExplore]);
+  // 둘러보기에서 선택한 나라의 말풍선 → 둘러보기를 끝내고 국가 카드를 연다
+  const onLabelClick = useCallback(
+    (l: GlobeLabel) => {
+      if (explore && l.kind === "selected") exitExplore();
+      else select(l.code);
+    },
+    [explore, exitExplore, select],
+  );
 
   // 지구본 이름표: 관심 국가 + 선택한 나라 말풍선(대표 시세)
   const labels = useMemo<GlobeLabel[]>(() => {
@@ -127,20 +188,27 @@ export function HomeDashboard() {
             : q?.error
               ? "시세를 불러오지 못함"
               : "시세 불러오는 중",
+        action: explore ? "자세히 보기" : undefined,
       });
     }
     return out;
-  }, [me.countries, valid, quotes, showLabels]);
+  }, [me.countries, valid, quotes, showLabels, explore]);
 
-  const ctl = "grid h-10 w-10 place-items-center rounded-xl text-white/90 hover:bg-white/15";
+  const ctl = `grid ${explore ? "h-9 w-9" : "h-10 w-10"} place-items-center rounded-xl text-white/90 hover:bg-white/15`;
 
   return (
     <div className="grid gap-4 xl:grid-cols-[272px_minmax(0,1fr)_280px]">
-      {/* ── 가운데: 지구본 카드 ── */}
-      <section aria-label="지구본" className="xl:order-2">
-        <div className="relative h-[min(68dvh,640px)] overflow-hidden rounded-3xl bg-space shadow-panel xl:h-[calc(100dvh-var(--header-h)-40px)] xl:min-h-[600px]">
+      {/* ── 가운데: 지구본 카드 (둘러보기 중에는 브라우저 창 전체) ── */}
+      <section aria-label="지구본" data-auto-rotate={rotating ? "on" : "off"} className="xl:order-2">
+        <div
+          className={
+            explore
+              ? "fixed inset-0 z-[60] overflow-hidden bg-space"
+              : "relative h-[min(68dvh,640px)] overflow-hidden rounded-3xl bg-space shadow-panel xl:h-[calc(100dvh-var(--header-h)-40px)] xl:min-h-[600px]"
+          }
+        >
           {/* 오른쪽 여백은 애니메이션하지 않는다: right 값을 움직이면 지구본 캔버스가 매 프레임 다시 그려진다 */}
-          <div className={`absolute inset-y-0 left-0 ${valid ? "right-0 lg:right-[352px]" : "right-0"}`}>
+          <div className={`absolute inset-y-0 left-0 ${valid && !explore ? "right-0 lg:right-[352px]" : "right-0"}`}>
             {failure ? (
               <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-white">
                 <p className="text-base font-bold">지구본을 표시할 수 없습니다</p>
@@ -154,13 +222,21 @@ export function HomeDashboard() {
                   highlighted={me.countries}
                   labels={labels}
                   command={command}
-                  onSelect={select}
+                  autoRotate={rotating}
+                  onSelect={toggleCountry}
+                  onLabelClick={onLabelClick}
                   onFailure={onFailure}
                 />
               )
             )}
-            {/* 왼쪽 세로 조작 버튼 (시안) */}
-            <div role="toolbar" aria-label="지구본 조작" className="absolute left-3 top-1/2 flex -translate-y-1/2 flex-col gap-1 rounded-2xl bg-space/60 p-1 ring-1 ring-white/15 backdrop-blur-md">
+            {/* 왼쪽 세로 조작 버튼 (시안). 둘러보기에서는 작고 반투명하게 */}
+            <div
+              role="toolbar"
+              aria-label="지구본 조작"
+              className={`absolute left-3 top-1/2 flex -translate-y-1/2 flex-col gap-1 rounded-2xl bg-space/60 p-1 ring-1 ring-white/15 backdrop-blur-md ${
+                explore ? "opacity-55 transition-opacity hover:opacity-100 focus-within:opacity-100" : ""
+              }`}
+            >
               <button className={ctl} aria-label="처음 위치로" title="처음 위치로" onClick={() => (valid ? close() : issue({ kind: "reset" }))}>
                 <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
                   <circle cx="12" cy="12" r="7" />
@@ -180,24 +256,83 @@ export function HomeDashboard() {
                   <path d="m3 13 9 5 9-5" />
                 </svg>
               </button>
+              {explore ? (
+                <>
+                {/* 회전 버튼: 지금 회전 상태를 그대로 보여준다(조작으로 멈추면 ▶로 바뀜) */}
+                <button
+                  data-rotation-control=""
+                  className={ctl}
+                  aria-pressed={rotating}
+                  aria-label="지구본 회전"
+                  title={rotating ? "회전 멈추기" : "지금 회전하기"}
+                  onClick={() => (rotating ? pause() : play())}
+                >
+                  {rotating ? (
+                    <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor">
+                      <rect x="6.5" y="5" width="4" height="14" rx="1" />
+                      <rect x="13.5" y="5" width="4" height="14" rx="1" />
+                    </svg>
+                  ) : (
+                    <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor">
+                      <path d="M8 5.5v13a1 1 0 0 0 1.53.85l10.2-6.5a1 1 0 0 0 0-1.7L9.53 4.65A1 1 0 0 0 8 5.5Z" />
+                    </svg>
+                  )}
+                </button>
+                <button
+                  className={`${ctl} ${autoRotateOn ? "" : "opacity-50"}`}
+                  aria-pressed={autoRotateOn}
+                  aria-label="자동 회전"
+                  title={autoRotateOn ? "자동 회전 켜짐: 조작하면 멈추고, 30초 동안 조작이 없으면 다시 돕니다" : "자동 회전 꺼짐"}
+                  onClick={toggleAutoRotate}
+                >
+                  <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+                    <path d="M20 4v4.5h-4.5" />
+                    {!autoRotateOn && <path d="M4 4l16 16" />}
+                  </svg>
+                </button>
+                </>
+              ) : (
+                <button ref={enterBtn} className={ctl} aria-label="전체 화면으로 둘러보기" title="전체 화면으로 둘러보기" onClick={enterExplore}>
+                  <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+                  </svg>
+                </button>
+              )}
             </div>
-            {/* 아래 이슈 띠 (시안): 최신 기사 */}
-            <IssueTicker items={latest.items} />
+            {explore ? (
+              <button
+                ref={exitBtn}
+                onClick={exitExplore}
+                aria-label="둘러보기 끝내기"
+                title="둘러보기 끝내기 (Esc)"
+                className="absolute right-4 top-4 flex items-center gap-2 rounded-full bg-space/60 px-4 py-2 text-sm font-semibold text-white ring-1 ring-white/20 backdrop-blur-md hover:bg-white/15"
+              >
+                <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <path d="M6 6l12 12M18 6 6 18" />
+                </svg>
+                나가기
+                <kbd className="hidden rounded bg-white/15 px-1.5 text-[11px] font-medium text-white/80 sm:inline">Esc</kbd>
+              </button>
+            ) : (
+              /* 아래 이슈 띠 (시안): 최신 기사 */
+              <IssueTicker items={latest.items} />
+            )}
             {!valid && (
-              <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-full bg-space/65 px-4 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15 backdrop-blur-md">
-                지구본에서 나라를 누르면 국가 정보가 열립니다
+              <p className={`pointer-events-none absolute left-1/2 ${explore ? "top-[4.5rem] sm:top-4" : "top-4"} -translate-x-1/2 rounded-full bg-space/65 px-4 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15 backdrop-blur-md`}>
+                {explore ? "드래그로 둘러보고, 나라를 누르면 확대됩니다" : "지구본에서 나라를 누르면 국가 정보가 열립니다"}
               </p>
             )}
           </div>
 
-          {/* 국가 카드: 넓은 화면은 지구본 카드 안 오른쪽, 좁은 화면은 아래 */}
-          {valid && wide && (
+          {/* 국가 카드: 넓은 화면은 지구본 카드 안 오른쪽, 좁은 화면은 아래 (둘러보기 중에는 숨김) */}
+          {valid && wide && !explore && (
             <div className="absolute bottom-3 right-3 top-3 w-[340px]">
               <CountryCard key={valid} code={valid} tab={tab} onTab={(t) => setQuery({ tab: t })} onClose={close} quotes={quotes} />
             </div>
           )}
         </div>
-        {valid && !wide && (
+        {valid && !wide && !explore && (
           <div className="mt-4">
             <CountryCard key={valid} code={valid} tab={tab} onTab={(t) => setQuery({ tab: t })} onClose={close} quotes={quotes} />
           </div>
