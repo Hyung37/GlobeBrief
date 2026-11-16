@@ -61,17 +61,48 @@ def extract_numbers(text: str | None) -> set[str]:
 _AMOUNT_NUM = r"\d+(?:,\d{3})*(?:\.\d+)?"
 _KO_UNIT = r"(?:[천백][만억조]?|[만억조])"
 # Groups like "4조", "6천억", "5천", "800만"; a space between groups only if another group follows;
-# trailing digits ("1천681") only directly after a unit. "제1조" is an article number.
+# trailing digits ("1천681") only directly after a unit. "제1조" is an article number. A "." or ","
+# blocks only after a digit (decimal/thousands), not after "..." (NFKC of "…").
 _KO_AMOUNT_RE = re.compile(
-    rf"(?<![제\d.,])(?:{_AMOUNT_NUM}{_KO_UNIT}(?: (?={_AMOUNT_NUM}{_KO_UNIT}))?)+(?:{_AMOUNT_NUM})?"
+    rf"(?<![제\d])(?<!\d[.,])(?:{_AMOUNT_NUM}{_KO_UNIT}(?: (?={_AMOUNT_NUM}{_KO_UNIT}))?)+(?:{_AMOUNT_NUM})?"
 )
 _KO_GROUP_RE = re.compile(rf"({_AMOUNT_NUM})([천백])?([만억조])?")
-_EN_AMOUNT_RE = re.compile(rf"({_AMOUNT_NUM})\s?(thousand|million|billion|trillion|bn|tn)(?![A-Za-z])", re.IGNORECASE)
+# "58 million", "$2bn", and without a space "1m", "10k".
+_EN_AMOUNT_RE = re.compile(
+    rf"({_AMOUNT_NUM})(?:\s?(thousand|million|billion|trillion|bn|tn)|(m|k))(?![A-Za-z])", re.IGNORECASE
+)
 _HALF_RE = re.compile(rf"({_AMOUNT_NUM})(시간|년|개월|달|주|배)반")
 
 _SMALL = {"천": 3, "백": 2}
 _BIG = {"만": 4, "억": 8, "조": 12}
-_EN_SCALE = {"thousand": 3, "million": 6, "billion": 9, "trillion": 12, "bn": 9, "tn": 12}
+_EN_SCALE = {"thousand": 3, "million": 6, "billion": 9, "trillion": 12, "bn": 9, "tn": 12, "m": 6, "k": 3}
+
+# English sources often spell numbers as words that a Korean summary writes as digits
+# ("October" → "10월", "third quarter" → "3분기", "five-nation" → "5개국"). These only widen
+# what the source allows; a summary's own numbers are still read as digits.
+_MONTHS = {
+    "January": 1, "February": 2, "March": 3, "April": 4, "May": 5, "June": 6, "July": 7,
+    "August": 8, "September": 9, "October": 10, "November": 11, "December": 12,
+    "Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "Jun": 6, "Jul": 7, "Aug": 8,
+    "Sept": 9, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12,
+}  # fmt: skip
+_NUMBER_WORDS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+    "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+    "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+    "eighty": 80, "ninety": 90, "hundred": 100, "dozen": 12,
+    "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7,
+    "eighth": 8, "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12,
+}  # fmt: skip
+_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+_UNITS = "one|two|three|four|five|six|seven|eight|nine"
+# Month names are matched case-sensitively so the verb "may" is not May.
+_MONTH_RE = re.compile(rf"(?<![A-Za-z])({'|'.join(_MONTHS)})(?![A-Za-z])")
+_WORD_RE = re.compile(
+    rf"(?<![A-Za-z])(?:({_TENS})-({_UNITS})|({'|'.join(_NUMBER_WORDS)}))(?:\s+(thousand|million|billion|trillion))?(?![A-Za-z])",
+    re.IGNORECASE,
+)
 _MICRO = 10**6  # values are kept as integer millionths so Python and TS agree exactly
 
 
@@ -109,17 +140,27 @@ def _amounts(text: str) -> tuple[set[str], str]:
         return " "
 
     text = _KO_AMOUNT_RE.sub(lambda m: take(_ko_amount(m.group(0))), text)
-    text = _EN_AMOUNT_RE.sub(lambda m: take(_micro(m.group(1), _EN_SCALE[m.group(2).lower()])), text)
+    text = _EN_AMOUNT_RE.sub(lambda m: take(_micro(m.group(1), _EN_SCALE[(m.group(2) or m.group(3)).lower()])), text)
     text = _HALF_RE.sub(lambda m: take(_micro(m.group(1)) + _MICRO // 2), text)
     return found, text
 
 
+def _word_numbers(text: str) -> set[str]:
+    """Months and English number words in the source, as digits."""
+    found = {str(_MONTHS[m.group(1)]) for m in _MONTH_RE.finditer(text)}
+    for m in _WORD_RE.finditer(text):
+        tens, units, word, scale = m.groups()
+        n = _NUMBER_WORDS[tens.lower()] + _NUMBER_WORDS[units.lower()] if tens else _NUMBER_WORDS[word.lower()]
+        found.add(_format_micro(_micro(str(n), _EN_SCALE[scale.lower()] if scale else 0)))
+    return found
+
+
 def source_numbers(text: str | None) -> set[str]:
-    """Numbers a summary may use: every bare number plus the value of every unit amount."""
+    """Numbers a summary may use: bare numbers, unit amounts by value, and English number words."""
     if not text:
         return set()
     folded = unicodedata.normalize("NFKC", text)
-    return extract_numbers(folded) | _amounts(folded)[0]
+    return extract_numbers(folded) | _amounts(folded)[0] | _word_numbers(folded)
 
 
 def claimed_numbers(text: str | None) -> set[str]:
