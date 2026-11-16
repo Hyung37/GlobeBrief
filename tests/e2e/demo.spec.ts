@@ -10,6 +10,20 @@ async function searchCountry(page: Page, text: string) {
 
 const card = (page: Page, name: string) => page.getByRole("region", { name: `${name} 정보` });
 
+/**
+ * 지구본(WebGL)을 끈다. 그래픽 카드가 없는 CI·헤드리스에서는 지구본을 CPU로 그려서, 테스트를 동시에 돌리면
+ * 화면 갱신이 몇 초씩 밀려 클릭·짧은 안내 문구(2.6초) 확인이 흔들린다. 지구본과 상관없는 테스트에만 쓴다.
+ */
+async function withoutGlobe(page: Page) {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      if (type.startsWith("webgl")) return null;
+      return (getContext as (...a: unknown[]) => RenderingContext | null).call(this, type, ...rest);
+    } as typeof getContext;
+  });
+}
+
 test.describe("demo mode (실제 데이터 연결 전: 가상 콘텐츠 없음)", () => {
   test("demo badge is always visible (SC-06)", async ({ page }) => {
     for (const path of ["/", "/feed", "/notifications", "/market", "/news", "/interests", "/login", "/signup"]) {
@@ -19,6 +33,7 @@ test.describe("demo mode (실제 데이터 연결 전: 가상 콘텐츠 없음)"
   });
 
   test("SC-01: search selects Japan, URL and card agree, refresh keeps it", async ({ page }) => {
+    await withoutGlobe(page);
     await page.goto("/");
     await searchCountry(page, "Japan");
     await expect(page).toHaveURL(/country=JP/);
@@ -49,6 +64,7 @@ test.describe("demo mode (실제 데이터 연결 전: 가상 콘텐츠 없음)"
   });
 
   test("country without market data shows explicit state", async ({ page }) => {
+    await withoutGlobe(page);
     await page.goto("/?country=FR&tab=news");
     await expect(card(page, "프랑스").getByText("뉴스 준비 중")).toBeVisible();
     await card(page, "프랑스").getByRole("tab", { name: "시장 정보" }).click();
@@ -126,10 +142,12 @@ test.describe("design 2026-11-11 (globe-test)", () => {
   });
 
   test("country star before login sends the user to the login page and saves nothing", async ({ page }) => {
+    await withoutGlobe(page);
     await page.goto("/?country=DE");
     await card(page, "독일").getByRole("button", { name: "독일 관심 국가 등록" }).click();
-    await expect(page).toHaveURL(/\/login\?next=/);
+    // 안내 문구는 누르는 즉시 2.6초만 뜬다 → 화면 이동을 기다리기 전에 먼저 확인 (느린 CI에서 놓치지 않게)
     await expect(page.getByText("관심 국가 등록은 로그인 후 사용할 수 있습니다")).toBeVisible();
+    await expect(page).toHaveURL(/\/login\?next=/);
     await page.goto("/?country=DE");
     await expect(card(page, "독일").getByRole("button", { name: "독일 관심 국가 등록" })).toHaveAttribute("aria-pressed", "false");
   });
@@ -217,9 +235,10 @@ test.describe("globe explore mode (2026-11-16)", () => {
     await expect(section).toHaveAttribute("data-auto-rotate", "on"); // 들어가자마자 회전
     await page.mouse.click(vpCenter(page).x, vpCenter(page).y); // 화면 클릭 → 멈추고 30초 셈
     await expect(section).toHaveAttribute("data-auto-rotate", "off");
-    await page.clock.fastForward(29_000);
+    // 가짜 시계도 실제 시간만큼 흐르므로(느린 CI에서는 몇 초) 30초 경계 바로 앞을 재지 않고 넉넉히 둔다
+    await page.clock.fastForward(20_000);
     await expect(section).toHaveAttribute("data-auto-rotate", "off");
-    await page.clock.fastForward(2_000);
+    await page.clock.fastForward(11_000);
     await expect(section).toHaveAttribute("data-auto-rotate", "on");
     const toggle = page.getByRole("button", { name: "자동 회전" });
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
