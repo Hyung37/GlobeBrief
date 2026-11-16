@@ -3,7 +3,7 @@
  * radius (degrees) of its main landmass. Smaller countries zoom in further; large ones less.
  *
  * Linear in the main landmass radius (Korea ≈ 0.35, Japan ≈ 0.7, US ≈ 2.0, Russia = max).
- * Clamped so tiny states don't zoom past the 4K texture / 110m border resolution and huge ones
+ * Clamped so tiny states don't zoom past the texture / border resolution and huge ones
  * stay in a whole-globe view.
  */
 export const MIN_ALTITUDE = 0.3;

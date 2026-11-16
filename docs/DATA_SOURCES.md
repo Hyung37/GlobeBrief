@@ -59,7 +59,9 @@
 
 ## 지도
 
-world-atlas `countries-110m.json` (ISC, Natural Earth public domain) 로컬 포함. 177개 다각형 중 174개를 ISO alpha-2로 매핑. 매핑 불가: N. Cyprus, Somaliland, Kosovo → 표시하되 선택 불가.
+world-atlas (ISC, Natural Earth public domain). 지구본 국경은 촘촘한 1:5천만(50m, 241개 나라)을 지구본용으로 다듬은 `public/data/countries-globe.json`으로 그린다 — 1,000km² 미만 섬 조각 제외(나라의 가장 큰 땅은 유지), 날짜변경선을 넘는 고리 경도 잇기, 약 3km 단순화(`lib/globe/borders.ts`, `scripts/build-globe-borders.ts`). 원본 그대로는 브라우저가 10초 넘게 멈춘다. 선택 가능한 나라 목록은 110m 기준 177개 중 174개를 ISO alpha-2로 매핑한 그대로(`lib/data/countries.generated.json`). 매핑 불가(N. Cyprus, Somaliland, Kosovo)와 50m에만 있는 작은 나라·섬(싱가포르·홍콩 등 66개)은 국경만 표시하고 선택 불가.
+
+지구 사진: NASA Blue Marble Next Generation (2004년 4월, 지형·해저 지형 포함, 21600×10800, public domain)을 `scripts/build-textures.py`로 8k·4k·2k WebP로 줄여 `public/textures`에 포함. 큰 화면은 8k, 휴대폰·8k 미지원 GPU는 4k, 그래픽 카드 없이 CPU로 그리는 환경은 2k만 쓴다(`lib/globe/texture.ts`).
 
 ## 시장: 한국 지수 (코스피·코스닥) — 출처 결정 (2026-10-28)
 

@@ -79,8 +79,8 @@ docs/                STATUS, DATA_SOURCES, RUNBOOK, EVALUATION, adr, tickets, co
 
 ## 데이터 출처·라이선스
 
-- 국가 경계: [world-atlas](https://github.com/topojson/world-atlas) (ISC) / Natural Earth (public domain), `public/data/countries-110m.json`에 로컬 포함.
+- 국가 경계: [world-atlas](https://github.com/topojson/world-atlas) (ISC) / Natural Earth (public domain), 국경은 1:5천만(50m)을 지구본용으로 다듬은 `public/data/countries-globe.json`(`scripts/build-globe-borders.ts`로 생성)에 로컬 포함. 선택 가능한 나라 목록은 110m 기준.
 - 국가 한국어 이름: ICU(`Intl.DisplayNames`)로 생성.
-- 지구 텍스처: three-globe 예제 자산(MIT 패키지) — NASA Blue Marble·지형·바다 마스크(공개 자료), 별 배경, 구름(turban/webgl-earth 유래, 공개 배포 전 조건 확인 필요). `scripts/build-textures.py`로 `public/textures`에 생성.
+- 지구 텍스처: 지구 사진은 NASA Blue Marble Next Generation 원본(공개 자료, 8k·4k·2k WebP). 지형·바다 마스크는 three-globe 예제 자산(MIT 패키지, NASA 공개 자료), 별 배경, 구름(turban/webgl-earth 유래, 공개 배포 전 조건 확인 필요). `scripts/build-textures.py`로 `public/textures`에 생성.
 - 국기: [country-flag-icons](https://gitlab.com/catamphetamine/country-flag-icons) (MIT), `public/flags`. 글꼴: Pretendard (OFL-1.1).
 - demo의 모든 기사·관계·가격은 가상이다. 실제 기업명은 식별용으로만 사용했다.

@@ -4,11 +4,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Globe, { type GlobeMethods } from "react-globe.gl";
 import { Color, Mesh, MeshPhongMaterial, SphereGeometry, SRGBColorSpace, TextureLoader, type Texture } from "three";
-import { feature } from "topojson-client";
-import type { Topology, GeometryCollection } from "topojson-specification";
-import type { Feature, Geometry } from "geojson";
+import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { NUMERIC_TO_ALPHA2, COUNTRY_BY_CODE } from "@/lib/countries";
 import { focusAltitude, homeAltitude } from "@/lib/globe/zoom";
+import { sharpDayTexture, webglRendererName } from "@/lib/globe/texture";
 import { circleRing, epicenterSize, type QuakeWithZone } from "@/lib/layers/earthquakes";
 import { displayAltitude, isKoreanSatellite, satelliteModel, satPosition, type SatPosition } from "@/lib/layers/satellites";
 import { buildSatelliteModel } from "./satelliteModels";
@@ -114,6 +113,24 @@ const AUTO_ROTATE_SPEED = 0.33;
 const HOME_CENTER = { lat: 30, lng: 127 };
 const MAX_ZOOM_OUT = 4;
 const TEX = "/textures";
+/**
+ * 국경: Natural Earth 1:5천만 (1:1억1천만보다 해안선·국경이 훨씬 촘촘하다). 작은 섬 빼기·날짜변경선 잇기·
+ * 굴곡 줄이기를 미리 해 둔 파일(scripts/build-globe-borders.ts) — 브라우저에서 하면 화면이 멈춘다.
+ */
+const MAP_URL = "/data/countries-globe.json";
+/** 구름 최대 불투명도: 너무 진하면 땅이 뿌옇게 가려진다 */
+const CLOUD_OPACITY = 0.45;
+/**
+ * 지표면 위 높이(지구 반지름 = 1). 국경 층이 높이 뜰수록 비스듬히 볼 때 지구 사진과 어긋나 보이므로(시차)
+ * 땅에 바짝 붙인다. 선택한 나라는 구름이 보일 때만 구름(1.006) 바로 위로 올려 가리지 않게 하고,
+ * 가까이 가서 구름이 걷히면 다시 땅에 붙인다(selectedLow).
+ * 순서: 진앙 점 < 나라 < 선택한 나라(가까이) < 피해 범위 원 < 구름 < 선택한 나라(멀리)
+ */
+const ALT = { epicenter: 0.0008, country: 0.0015, selectedLow: 0.002, zone: 0.0025, selected: 0.0068 };
+/** 카메라 높이별 구름 불투명도: 가까이 갈수록 걷어 선택한 나라가 잘 보이게 */
+const cloudOpacity = (cameraAlt: number) => Math.max(0, Math.min(CLOUD_OPACITY, (cameraAlt - 0.35) / 1.4));
+/** 다각형 면을 나누는 간격(도). 촘촘해야 낮게 붙인 면이 둥근 지구 표면 아래로 파고들지 않는다 (기본 5°) */
+const CAP_RESOLUTION = 2;
 
 function loadTexture(url: string): Promise<Texture> {
   return new Promise((resolve, reject) => new TextureLoader().load(url, resolve, undefined, reject));
@@ -124,7 +141,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 // ── 상태와 무관한 지구본 표시 함수: 한 번만 만들어 다시 그릴 때 지구본이 층을 다시 계산하지 않게 ──
 const TIP = "padding:4px 8px;border-radius:8px;color:#fff;font:600 12px Pretendard Variable,sans-serif";
 
-const polygonSideColor = () => "rgba(0, 0, 0, 0)";
+/** 빈 값이면 다각형 옆면(보이지 않는 벽)을 아예 만들지 않는다 — 투명하게 그리던 것을 빼서 물체 수를 줄인다 */
+const polygonSideColor = () => "";
 
 function polygonLabel(f: object): string {
   if (isZone(f))
@@ -192,6 +210,8 @@ export default function BriefGlobe({
   const clouds = useRef<Mesh | null>(null);
   const pending = useRef<GlobeCommand | null>(null);
   const ready = useRef(false);
+  /** 지구본이 화면에 있는 동안 true (늦게 도착한 사진을 버리는 데 쓴다) */
+  const alive = useRef(true);
   const onLabelRef = useRef<(l: GlobeLabel) => void>((l) => onSelect(l.code));
   const autoRotateRef = useRef(autoRotate);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -217,13 +237,12 @@ export default function BriefGlobe({
 
   useEffect(() => {
     const ctl = new AbortController();
-    fetch("/data/countries-110m.json", { signal: ctl.signal })
+    fetch(MAP_URL, { signal: ctl.signal })
       .then((r) => {
         if (!r.ok) throw new Error(`map ${r.status}`);
         return r.json();
       })
-      .then((topo: Topology<{ countries: GeometryCollection<{ name: string }> }>) => {
-        const fc = feature(topo, topo.objects.countries);
+      .then((fc: FeatureCollection<Geometry, { name: string }>) => {
         setFeatures(fc.features.map((f) => ({ ...f, code: f.id != null ? (NUMERIC_TO_ALPHA2.get(String(f.id).padStart(3, "0")) ?? null) : null })));
       })
       .catch((e) => {
@@ -271,7 +290,7 @@ export default function BriefGlobe({
     if (!g) return;
     const renderer = g.renderer();
     const small = window.innerWidth < 1024;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 1.5 : 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.domElement.addEventListener("webglcontextlost", (ev) => {
       ev.preventDefault();
       onFailure("WebGL 컨텍스트가 손실되었습니다.");
@@ -292,24 +311,43 @@ export default function BriefGlobe({
       if (srgb) t.colorSpace = SRGBColorSpace;
       return t;
     };
+    // 지구 사진(NASA Blue Marble): 작은 2k를 먼저 입혀 빨리 보이고, 선명한 사진(큰 화면 8k, 휴대폰·8k를
+    // 못 쓰는 GPU는 4k, CPU로 그리는 환경은 없음 — lib/globe/texture.ts)을 받으면 바꿔 끼운다.
+    // 화면이 닫힌 뒤 도착한 사진은 바로 버린다.
+    const sharp = sharpDayTexture({
+      small,
+      maxTextureSize: renderer.capabilities.maxTextureSize,
+      rendererName: webglRendererName(renderer.getContext()),
+    });
     Promise.all([
-      loadTexture(`${TEX}/earth-day-${small ? "2k" : "4k"}.jpg`),
+      loadTexture(`${TEX}/earth-day-2k.webp`),
       loadTexture(`${TEX}/earth-bump-2k.jpg`),
       loadTexture(`${TEX}/earth-water-2k.jpg`),
     ])
       .then(([day, bump, water]) => {
+        if (!alive.current) return [day, bump, water].forEach((t) => t.dispose());
         material.map = prep(day, true);
         material.bumpMap = prep(bump);
         material.specularMap = prep(water);
         material.color.set("#ffffff");
         material.needsUpdate = true;
+        if (!sharp) return;
+        return loadTexture(`${TEX}/earth-day-${sharp}.webp`).then((hi) => {
+          if (!alive.current) return hi.dispose();
+          const prev = material.map;
+          material.map = prep(hi, true);
+          material.needsUpdate = true;
+          prev?.dispose();
+        });
       })
       .catch(() => {});
-    loadTexture(`${TEX}/clouds-alpha-2k.jpg`)
+    // 구름도 큰 화면(GPU)만 4k
+    loadTexture(`${TEX}/clouds-alpha-${sharp === "8k" ? "4k" : "2k"}.jpg`)
       .then((alpha) => {
+        if (!alive.current) return alpha.dispose();
         const mesh = new Mesh(
           new SphereGeometry(g.getGlobeRadius() * 1.006, 96, 96),
-          new MeshPhongMaterial({ color: "#ffffff", alphaMap: prep(alpha), transparent: true, opacity: 0.6, depthWrite: false }),
+          new MeshPhongMaterial({ color: "#ffffff", alphaMap: prep(alpha), transparent: true, opacity: CLOUD_OPACITY, depthWrite: false }),
         );
         g.scene().add(mesh);
         clouds.current = mesh;
@@ -326,7 +364,9 @@ export default function BriefGlobe({
     };
     raf = requestAnimationFrame(tick);
     const g = ref.current;
+    alive.current = true;
     return () => {
+      alive.current = false;
       cancelAnimationFrame(raf);
       const m = clouds.current;
       if (m) {
@@ -347,7 +387,7 @@ export default function BriefGlobe({
   const [povAlt, setPovAlt] = useState(2.2);
   const onZoom = useCallback((pov: { altitude: number }) => {
     const m = clouds.current?.material as MeshPhongMaterial | undefined;
-    m?.setValues({ opacity: Math.max(0, Math.min(0.6, (pov.altitude - 0.35) / 1.4)) });
+    m?.setValues({ opacity: cloudOpacity(pov.altitude) });
     const a = Math.round(pov.altitude * 10) / 10;
     setPovAlt((prev) => (prev === a ? prev : a));
   }, []);
@@ -390,9 +430,10 @@ export default function BriefGlobe({
     },
     [selected, hot, sup],
   );
+  const selectedAlt = cloudOpacity(povAlt) > 0.05 ? ALT.selected : ALT.selectedLow;
   const polygonAltitude = useCallback(
-    (f: object) => (isZone(f) ? 0.0045 : (f as CountryFeature).code === selected ? 0.012 : 0.0035),
-    [selected],
+    (f: object) => (isZone(f) ? ALT.zone : (f as CountryFeature).code === selected ? selectedAlt : ALT.country),
+    [selected, selectedAlt],
   );
   const pointRadius = useCallback((d: object) => epicenterSize((d as QuakeWithZone).mag) * epicenterScale, [epicenterScale]);
   const onPolygonHover = useCallback((f: object | null) => setHover(f && !isZone(f) ? (f as CountryFeature).code : null), []);
@@ -477,6 +518,7 @@ export default function BriefGlobe({
           polygonSideColor={polygonSideColor}
           polygonStrokeColor={stroke}
           polygonAltitude={polygonAltitude}
+          polygonCapCurvatureResolution={CAP_RESOLUTION}
           polygonsTransitionDuration={300}
           polygonLabel={polygonLabel}
           onPolygonHover={onPolygonHover}
@@ -492,7 +534,7 @@ export default function BriefGlobe({
           pointsData={quakes}
           pointLat="lat"
           pointLng="lng"
-          pointAltitude={0.0015}
+          pointAltitude={ALT.epicenter}
           pointRadius={pointRadius}
           pointColor={pointColor}
           pointsMerge={false}

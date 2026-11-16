@@ -1,7 +1,7 @@
 /**
  * Generates the local globe assets from world-atlas (ISC, Natural Earth public domain):
- *   public/data/countries-110m.json  – TopoJSON copied verbatim
  *   lib/data/countries.generated.json – ISO alpha-2, names (ko/en via ICU), centroid
+ *   (the globe's border file public/data/countries-globe.json comes from scripts/build-globe-borders.ts)
  *   public/flags/XX.svg              – 3:2 flags from country-flag-icons (MIT)
  *
  * Mapping rule: polygons without an ISO numeric id (N. Cyprus, Somaliland, Kosovo)
@@ -71,7 +71,6 @@ out.sort((a, b) => a.name_en.localeCompare(b.name_en));
 
 fs.mkdirSync(path.join(root, "public/data"), { recursive: true });
 fs.mkdirSync(path.join(root, "lib/data"), { recursive: true });
-fs.copyFileSync(topoPath, path.join(root, "public/data/countries-110m.json"));
 fs.writeFileSync(
   path.join(root, "lib/data/countries.generated.json"),
   JSON.stringify({ source: "world-atlas@2 countries-110m (Natural Earth)", unmapped, countries: out }, null, 1),
