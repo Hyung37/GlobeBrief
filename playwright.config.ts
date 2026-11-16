@@ -21,6 +21,7 @@ export default defineConfig({
     timeout: 240_000,
     reuseExistingServer: !process.env.CI,
     // QUOTES_OFFLINE: 시세 화면도 KRX·Alpha Vantage를 부르지 않는다 (.env.local에 키가 있어도 한도를 쓰지 않게)
-    env: { DATA_MODE: "demo", NEXT_PUBLIC_DATA_MODE: "demo", QUOTES_OFFLINE: "1" },
+    // LAYERS_OFFLINE: 지구본 레이어(지진 USGS·위성 CelesTrak)도 외부 호출 없음
+    env: { DATA_MODE: "demo", NEXT_PUBLIC_DATA_MODE: "demo", QUOTES_OFFLINE: "1", LAYERS_OFFLINE: "1" },
   },
 });

@@ -4,7 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /** 사용자가 직접 조작한 것으로 보는 입력. 마우스 이동(hover)은 조작으로 치지 않는다. */
 const INPUTS = ["pointerdown", "wheel", "keydown", "touchstart"] as const;
 
-/** 이 속성이 붙은 요소(회전 버튼)에서 온 입력은 "조작으로 멈춤"으로 치지 않는다 — 버튼이 직접 상태를 바꾼다 */
+/**
+ * 이 속성이 붙은 요소에서 온 입력은 "지구본 조작으로 멈춤"으로 치지 않는다: 회전 버튼(직접 상태를 바꿈),
+ * 레이어 버튼·패널·상태·정보 카드(재미 요소를 고르는 동안에도 계속 돌게).
+ */
 const ROTATION_CONTROL_ATTR = "data-rotation-control";
 
 /**

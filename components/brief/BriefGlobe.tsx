@@ -9,8 +9,66 @@ import type { Topology, GeometryCollection } from "topojson-specification";
 import type { Feature, Geometry } from "geojson";
 import { NUMERIC_TO_ALPHA2, COUNTRY_BY_CODE } from "@/lib/countries";
 import { focusAltitude, homeAltitude } from "@/lib/globe/zoom";
+import { circleRing, epicenterSize, type QuakeWithZone } from "@/lib/layers/earthquakes";
+import { displayAltitude, isKoreanSatellite, satelliteModel, satPosition, type SatPosition } from "@/lib/layers/satellites";
+import { buildSatelliteModel } from "./satelliteModels";
 
 type CountryFeature = Feature<Geometry, { name: string }> & { code: string | null };
+/** 지진 피해 범위 원 (나라 다각형과 같은 층에 그린다) */
+type ZoneFeature = Feature<Geometry, { name: string }> & { code: null; quake: QuakeWithZone };
+const isZone = (f: object): f is ZoneFeature => "quake" in f;
+
+/** 위성 레이어에 넘기는 궤도 자료 (위치는 여기서 1초마다 계산) */
+export interface GlobeSatellite {
+  norad: number;
+  name: string;
+  label: string;
+  line1: string;
+  line2: string;
+}
+
+/** 지구본에서 누른 레이어 항목 */
+export type LayerPick = { kind: "quake"; quake: QuakeWithZone } | { kind: "satellite"; satellite: GlobeSatellite; position: SatPosition };
+
+type SatPoint = GlobeSatellite & SatPosition & { alt: number };
+
+const SAT_TICK_MS = 1000;
+const NO_QUAKES: QuakeWithZone[] = [];
+const NO_SATS: GlobeSatellite[] = [];
+const NO_POINTS: SatPoint[] = [];
+
+/**
+ * 위성 위치를 1초마다 다시 계산한다. 위성마다 같은 객체를 계속 쓰고 위치만 바꿔서, 지구본이 3D 모형을
+ * 매초 새로 만들지 않고 옮기기만 하게 한다. 위성이 없으면 계산도 없다.
+ */
+function useSatellitePoints(satellites: GlobeSatellite[]): SatPoint[] {
+  const [points, setPoints] = useState<SatPoint[]>(NO_POINTS);
+  useEffect(() => {
+    if (!satellites.length) return;
+    const byId = new Map<number, SatPoint>();
+    const tick = () => {
+      const at = new Date();
+      const out: SatPoint[] = [];
+      for (const s of satellites) {
+        const p = satPosition(s, at);
+        if (!p) continue;
+        const alt = displayAltitude(p.altKm);
+        let o = byId.get(s.norad);
+        if (o) Object.assign(o, p, { alt });
+        else byId.set(s.norad, (o = { ...s, ...p, alt }));
+        out.push(o);
+      }
+      setPoints(out);
+    };
+    const first = window.setTimeout(tick, 0);
+    const id = window.setInterval(tick, SAT_TICK_MS);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(id);
+    };
+  }, [satellites]);
+  return satellites.length ? points : NO_POINTS;
+}
 
 export interface GlobeCommand {
   /** 같은 명령을 다시 보내도 실행되도록 늘 증가하는 번호 */
@@ -42,6 +100,11 @@ interface Props {
   /** 이름표·말풍선을 눌렀을 때. 없으면 onSelect */
   onLabelClick?(label: GlobeLabel): void;
   onFailure(reason: string): void;
+  /** 지진 레이어: 진앙 점 + 피해 범위 원. 없으면 안 그림 */
+  quakes?: QuakeWithZone[];
+  /** 위성 레이어: 3D 모형이 실시간 위치로 움직임. 없으면 안 그림 */
+  satellites?: GlobeSatellite[];
+  onLayerPick?(pick: LayerPick): void;
 }
 
 /** OrbitControls 기본값 2.0(한 바퀴 약 30초)보다 훨씬 느리게: 한 바퀴 약 3분 */
@@ -58,7 +121,72 @@ function loadTexture(url: string): Promise<Texture> {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-export default function BriefGlobe({ selected, supported, highlighted, labels, command, autoRotate = false, onSelect, onLabelClick, onFailure }: Props) {
+// ── 상태와 무관한 지구본 표시 함수: 한 번만 만들어 다시 그릴 때 지구본이 층을 다시 계산하지 않게 ──
+const TIP = "padding:4px 8px;border-radius:8px;color:#fff;font:600 12px Pretendard Variable,sans-serif";
+
+const polygonSideColor = () => "rgba(0, 0, 0, 0)";
+
+function polygonLabel(f: object): string {
+  if (isZone(f))
+    return `<div style="${TIP};background:rgba(127,29,29,.9)">피해 예상 범위 · 반경 약 ${Math.round(f.quake.damage!.radiusKm)}km (진도 VI 이상)</div>`;
+  const code = (f as CountryFeature).code;
+  const c = code ? COUNTRY_BY_CODE.get(code) : null;
+  return c ? `<div style="${TIP};background:rgba(2,6,23,.85)">${c.name_ko} · ${c.name_en}</div>` : "";
+}
+
+function labelVisibility(el: HTMLElement, visible: boolean) {
+  el.style.opacity = visible ? "1" : "0";
+  el.style.pointerEvents = "none";
+  const b = el.querySelector("button");
+  if (b) b.style.pointerEvents = visible ? "auto" : "none";
+}
+
+const pointColor = (d: object) => ((d as QuakeWithZone).damage ? "#ef4444" : "#f87171");
+
+function pointLabel(d: object): string {
+  const q = d as QuakeWithZone;
+  return `<div style="${TIP};background:rgba(127,29,29,.9)">진앙 · 규모 ${q.mag.toFixed(1)} · ${esc(q.place)}</div>`;
+}
+
+function satelliteObject(d: object) {
+  const s = d as SatPoint;
+  return buildSatelliteModel(satelliteModel(s.name), isKoreanSatellite(s.name));
+}
+
+function satelliteLabelHtml(d: object): string {
+  const s = d as SatPoint;
+  return `<div style="${TIP};background:rgba(2,6,23,.88)">${esc(s.label)} · 고도 ${Math.round(s.altKm).toLocaleString()}km</div>`;
+}
+
+export default function BriefGlobe({
+  selected,
+  supported,
+  highlighted,
+  labels,
+  command,
+  autoRotate = false,
+  onSelect,
+  onLabelClick,
+  onFailure,
+  quakes = NO_QUAKES,
+  satellites = NO_SATS,
+  onLayerPick,
+}: Props) {
+  const satPoints = useSatellitePoints(satellites);
+  // 피해 범위가 있는 지진만 원으로 (USGS ShakeMap 진도 VI 이상)
+  const zones = useMemo<ZoneFeature[]>(
+    () =>
+      quakes
+        .filter((q) => q.damage)
+        .map((q) => ({
+          type: "Feature",
+          properties: { name: q.place },
+          geometry: { type: "Polygon", coordinates: [circleRing(q.lat, q.lng, q.damage!.radiusKm)] },
+          code: null,
+          quake: q,
+        })),
+    [quakes],
+  );
   const ref = useRef<GlobeMethods | undefined>(undefined);
   const box = useRef<HTMLDivElement>(null);
   const clouds = useRef<Mesh | null>(null);
@@ -215,10 +343,15 @@ export default function BriefGlobe({ selected, supported, highlighted, labels, c
   }, [material]);
 
   // 가까이 갈수록 구름을 걷어 선택한 나라가 잘 보이게
+  // 카메라 높이(0.1 단위로 반올림). 진앙 점을 확대할수록 작게 그려 피해 범위 원이 점에 가리지 않게 한다
+  const [povAlt, setPovAlt] = useState(2.2);
   const onZoom = useCallback((pov: { altitude: number }) => {
     const m = clouds.current?.material as MeshPhongMaterial | undefined;
     m?.setValues({ opacity: Math.max(0, Math.min(0.6, (pov.altitude - 0.35) / 1.4)) });
+    const a = Math.round(pov.altitude * 10) / 10;
+    setPovAlt((prev) => (prev === a ? prev : a));
   }, []);
+  const epicenterScale = Math.min(1, Math.max(0.1, povAlt / 2.2));
 
   useEffect(() => {
     if (!command) return;
@@ -230,20 +363,59 @@ export default function BriefGlobe({ selected, supported, highlighted, labels, c
   const sup = useMemo(() => new Set(supported), [supported]);
   const hot = useMemo(() => new Set(highlighted), [highlighted]);
 
-  const cap = (f: object) => {
-    const code = (f as CountryFeature).code;
-    if (code && code === selected) return "rgba(56, 189, 248, 0.40)";
-    if (code && code === hover) return "rgba(255, 255, 255, 0.20)";
-    if (code && hot.has(code)) return "rgba(251, 191, 36, 0.30)";
-    return "rgba(255, 255, 255, 0.01)";
-  };
-  const stroke = (f: object) => {
-    const code = (f as CountryFeature).code;
-    if (code && code === selected) return "rgba(125, 211, 252, 1)";
-    if (code && hot.has(code)) return "rgba(252, 211, 77, 0.9)";
-    if (code && sup.has(code)) return "rgba(186, 230, 253, 0.75)";
-    return "rgba(255, 255, 255, 0.25)";
-  };
+  // 나라 다각형 + 지진 피해 범위 원을 한 층에 (원이 나라 위에 살짝 떠 있게)
+  const polygons = useMemo<object[]>(() => (zones.length ? [...features, ...zones] : features), [features, zones]);
+
+  // 지구본은 값(함수)이 바뀐 속성만 다시 계산한다. 위성 위치가 1초마다 바뀌어 다시 그려질 때
+  // 나라 다각형·진앙 점을 매번 다시 계산하지 않도록, 아래 함수들은 쓰는 값이 바뀔 때만 새로 만든다.
+  const cap = useCallback(
+    (f: object) => {
+      if (isZone(f)) return "rgba(239, 68, 68, 0.28)";
+      const code = (f as CountryFeature).code;
+      if (code && code === selected) return "rgba(56, 189, 248, 0.40)";
+      if (code && code === hover) return "rgba(255, 255, 255, 0.20)";
+      if (code && hot.has(code)) return "rgba(251, 191, 36, 0.30)";
+      return "rgba(255, 255, 255, 0.01)";
+    },
+    [selected, hover, hot],
+  );
+  const stroke = useCallback(
+    (f: object) => {
+      if (isZone(f)) return "rgba(248, 113, 113, 0.95)";
+      const code = (f as CountryFeature).code;
+      if (code && code === selected) return "rgba(125, 211, 252, 1)";
+      if (code && hot.has(code)) return "rgba(252, 211, 77, 0.9)";
+      if (code && sup.has(code)) return "rgba(186, 230, 253, 0.75)";
+      return "rgba(255, 255, 255, 0.25)";
+    },
+    [selected, hot, sup],
+  );
+  const polygonAltitude = useCallback(
+    (f: object) => (isZone(f) ? 0.0045 : (f as CountryFeature).code === selected ? 0.012 : 0.0035),
+    [selected],
+  );
+  const pointRadius = useCallback((d: object) => epicenterSize((d as QuakeWithZone).mag) * epicenterScale, [epicenterScale]);
+  const onPolygonHover = useCallback((f: object | null) => setHover(f && !isZone(f) ? (f as CountryFeature).code : null), []);
+  const onPolygonClick = useCallback(
+    (f: object) => {
+      if (isZone(f)) return onLayerPick?.({ kind: "quake", quake: f.quake });
+      const code = (f as CountryFeature).code;
+      if (code) onSelect(code);
+    },
+    [onLayerPick, onSelect],
+  );
+  const onPointClick = useCallback((d: object) => onLayerPick?.({ kind: "quake", quake: d as QuakeWithZone }), [onLayerPick]);
+  const onObjectClick = useCallback(
+    (d: object) => {
+      const s = d as SatPoint;
+      onLayerPick?.({
+        kind: "satellite",
+        satellite: { norad: s.norad, name: s.name, label: s.label, line1: s.line1, line2: s.line2 },
+        position: { lat: s.lat, lng: s.lng, altKm: s.altKm, speedKmS: s.speedKmS },
+      });
+    },
+    [onLayerPick],
+  );
 
   // 이름표: 점은 나라 중심에, 글상자는 점 바로 위 가운데에 붙인다
   const labelData = useMemo(
@@ -300,34 +472,42 @@ export default function BriefGlobe({ selected, supported, highlighted, labels, c
           showAtmosphere
           atmosphereColor="#6cb6ff"
           atmosphereAltitude={0.2}
-          polygonsData={features}
+          polygonsData={polygons}
           polygonCapColor={cap}
-          polygonSideColor={() => "rgba(0, 0, 0, 0)"}
+          polygonSideColor={polygonSideColor}
           polygonStrokeColor={stroke}
-          polygonAltitude={(f) => ((f as CountryFeature).code === selected ? 0.012 : 0.0035)}
+          polygonAltitude={polygonAltitude}
           polygonsTransitionDuration={300}
-          polygonLabel={(f) => {
-            const code = (f as CountryFeature).code;
-            const c = code ? COUNTRY_BY_CODE.get(code) : null;
-            return c ? `<div style="padding:4px 8px;border-radius:8px;background:rgba(2,6,23,.85);color:#fff;font:600 12px Pretendard Variable,sans-serif">${c.name_ko} · ${c.name_en}</div>` : "";
-          }}
-          onPolygonHover={(f) => setHover((f as CountryFeature | null)?.code ?? null)}
-          onPolygonClick={(f) => {
-            const code = (f as CountryFeature).code;
-            if (code) onSelect(code);
-          }}
+          polygonLabel={polygonLabel}
+          onPolygonHover={onPolygonHover}
+          onPolygonClick={onPolygonClick}
           htmlElementsData={labelData}
           htmlLat="lat"
           htmlLng="lng"
           htmlAltitude={0.015}
           htmlElement={makeLabel}
           htmlTransitionDuration={0}
-          htmlElementVisibilityModifier={(el, visible) => {
-            el.style.opacity = visible ? "1" : "0";
-            el.style.pointerEvents = "none";
-            const b = el.querySelector("button");
-            if (b) b.style.pointerEvents = visible ? "auto" : "none";
-          }}
+          htmlElementVisibilityModifier={labelVisibility}
+          // ── 지진: 진앙 점(크기 = 규모, 확대할수록 작아짐). 피해 범위 원은 위 다각형 층에 ──
+          pointsData={quakes}
+          pointLat="lat"
+          pointLng="lng"
+          pointAltitude={0.0015}
+          pointRadius={pointRadius}
+          pointColor={pointColor}
+          pointsMerge={false}
+          pointsTransitionDuration={0}
+          pointLabel={pointLabel}
+          onPointClick={onPointClick}
+          // ── 위성: 실제 모양을 본뜬 3D 모형이 1초마다 계산한 위치로 움직인다 ──
+          objectsData={satPoints}
+          objectLat="lat"
+          objectLng="lng"
+          objectAltitude="alt"
+          objectFacesSurfaces={false}
+          objectThreeObject={satelliteObject}
+          objectLabel={satelliteLabelHtml}
+          onObjectClick={onObjectClick}
           onZoom={onZoom}
           onGlobeReady={onReady}
         />

@@ -281,6 +281,59 @@ test.describe("globe explore mode (2026-11-16)", () => {
     await expect(section).toHaveAttribute("data-auto-rotate", "off");
     await expect(spin).toHaveAttribute("aria-pressed", "false");
   });
+
+  test("choosing fun layers does not stop the rotation; touching the globe still does", async ({ page }) => {
+    await page.goto("/?country=");
+    await enter(page).click();
+    const section = globe(page);
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    await page.getByRole("button", { name: "지구본 레이어" }).click();
+    const panel = page.getByRole("group", { name: "지구본 레이어" });
+    await panel.getByRole("checkbox", { name: /지진/ }).check();
+    await panel.getByRole("checkbox", { name: /위성/ }).check();
+    await panel.getByRole("checkbox", { name: /위성/ }).uncheck();
+    await panel.getByRole("button", { name: "레이어 닫기" }).click();
+    await expect(section).toHaveAttribute("data-auto-rotate", "on"); // 고르는 동안에도 계속 회전
+    await page.mouse.click(vpCenter(page).x, vpCenter(page).y); // 지구본을 직접 누르면 멈춤
+    await expect(section).toHaveAttribute("data-auto-rotate", "off");
+  });
+
+  test("fun layers (satellites, earthquakes) exist only in explore; offline failures are shown, not faked; choice is remembered", async ({ page, request }) => {
+    const quakes = await request.get("/api/layers/earthquakes");
+    expect(quakes.status()).toBe(503);
+    expect((await quakes.json()).error.code).toBe("LAYERS_OFFLINE");
+    expect((await request.get("/api/layers/satellites")).status()).toBe(503);
+
+    await page.goto("/?country=");
+    const layersBtn = page.getByRole("button", { name: "지구본 레이어" });
+    await expect(layersBtn).toHaveCount(0); // 대시보드에는 레이어 없음
+    await enter(page).click();
+    await layersBtn.click();
+    const panel = page.getByRole("group", { name: "지구본 레이어" });
+    const sat = panel.getByRole("checkbox", { name: /위성/ });
+    const eq = panel.getByRole("checkbox", { name: /지진/ });
+    await expect(sat).not.toBeChecked();
+    await expect(eq).not.toBeChecked();
+
+    await eq.check();
+    const status = page.getByRole("status", { name: "레이어 상태" });
+    // 처음 부르는 API는 다른 테스트와 동시에 돌 때 몇 초 걸릴 수 있다
+    await expect(status.getByText(/지진 자료를 불러오지 못함/)).toBeVisible({ timeout: 15_000 });
+    await expect(status.getByText(/LAYERS_OFFLINE/).first()).toBeVisible();
+    await sat.check();
+    await expect(status.getByText(/위성 자료를 불러오지 못함/)).toBeVisible();
+
+    await exit(page).click();
+    await expect(status).toHaveCount(0); // 둘러보기 밖에서는 레이어 표시 없음
+    await page.reload();
+    await enter(page).click();
+    await expect(status.getByText(/지진 자료를 불러오지 못함/)).toBeVisible(); // 켠 상태 기억
+    await layersBtn.click();
+    await expect(eq).toBeChecked();
+    await eq.uncheck();
+    await sat.uncheck();
+    await expect(status).toHaveCount(0);
+  });
 });
 
 function vpCenter(page: Page) {

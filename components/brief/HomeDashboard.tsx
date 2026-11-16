@@ -15,6 +15,9 @@ import { COUNTRY_BENCHMARKS, CountryCard, isMarketCountry, MARKET_COUNTRIES, typ
 import { fmtPrice, MarketTile, Pending, StockRow, stockHref } from "./market";
 import { CategoryChips, IssueTicker, NewsListState, useNews } from "./news";
 import { useAutoRotate } from "./useAutoRotate";
+import { useGlobeLayers, type LayerId } from "./useGlobeLayers";
+import { LayerPanel, LayerPickCard, LayerStatus } from "./GlobeLayers";
+import type { LayerPick } from "./BriefGlobe";
 import type { Category } from "@/lib/contracts/domain";
 
 /** 둘러보기: 들어가면 바로 천천히 자동 회전, 조작하면 멈추고 이만큼 조작이 없으면 다시 회전 */
@@ -129,9 +132,19 @@ export function HomeDashboard() {
     setExplore(true);
     if (autoRotateOn) play(); // 들어가자마자 회전
   };
+  // 재미 레이어(위성·지진)는 둘러보기에서만 보이고, 둘러보기 중일 때만 자료를 받는다
+  const layers = useGlobeLayers(explore);
+  const [layerPanel, setLayerPanel] = useState(false);
+  const [pick, setPick] = useState<LayerPick | null>(null);
+  const toggleLayer = (id: LayerId, value: boolean) => {
+    layers.toggle(id, value);
+    if (!value && pick && (pick.kind === "quake" ? id === "earthquakes" : id === "satellites")) setPick(null);
+  };
   const exitExplore = useCallback(() => {
     setExplore(false);
     stop();
+    setLayerPanel(false);
+    setPick(null);
   }, [stop]);
   const toggleAutoRotate = () => {
     const on = !autoRotateOn;
@@ -226,6 +239,9 @@ export function HomeDashboard() {
                   onSelect={toggleCountry}
                   onLabelClick={onLabelClick}
                   onFailure={onFailure}
+                  quakes={explore ? layers.quakes.data?.items : undefined}
+                  satellites={explore ? layers.satellites.data?.items : undefined}
+                  onLayerPick={setPick}
                 />
               )
             )}
@@ -258,6 +274,21 @@ export function HomeDashboard() {
               </button>
               {explore ? (
                 <>
+                {/* 재미 레이어(위성·지진) 켜기/끄기 — 둘러보기 전용 */}
+                <button
+                  data-rotation-control=""
+                  className={`${ctl} ${layerPanel ? "bg-white/15" : ""}`}
+                  aria-label="지구본 레이어"
+                  aria-expanded={layerPanel}
+                  title="레이어: 위성·지진"
+                  onClick={() => setLayerPanel((v) => !v)}
+                >
+                  <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M12 2v2M12 20v2M2 12h2M20 12h2" />
+                    <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-30 12 12)" />
+                  </svg>
+                </button>
                 {/* 회전 버튼: 지금 회전 상태를 그대로 보여준다(조작으로 멈추면 ▶로 바뀜) */}
                 <button
                   data-rotation-control=""
@@ -317,6 +348,13 @@ export function HomeDashboard() {
             ) : (
               /* 아래 이슈 띠 (시안): 최신 기사 */
               <IssueTicker items={latest.items} />
+            )}
+            {explore && layerPanel && <LayerPanel on={layers.on} onToggle={toggleLayer} onClose={() => setLayerPanel(false)} />}
+            {explore && (
+              <div className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col items-start gap-2">
+                {pick && <LayerPickCard pick={pick} onClose={() => setPick(null)} />}
+                <LayerStatus on={layers.on} quakes={layers.quakes} satellites={layers.satellites} />
+              </div>
             )}
             {!valid && (
               <p className={`pointer-events-none absolute left-1/2 ${explore ? "top-[4.5rem] sm:top-4" : "top-4"} -translate-x-1/2 rounded-full bg-space/65 px-4 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15 backdrop-blur-md`}>
