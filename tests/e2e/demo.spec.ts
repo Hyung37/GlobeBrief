@@ -172,3 +172,99 @@ test.describe("design 2026-11-11 (globe-test)", () => {
     await expect(card(page, "대한민국")).toHaveCount(0);
   });
 });
+
+test.describe("globe explore mode (2026-11-16)", () => {
+  const globe = (page: Page) => page.getByRole("region", { name: "지구본" });
+  const enter = (page: Page) => page.getByRole("button", { name: "전체 화면으로 둘러보기" });
+  const exit = (page: Page) => page.getByRole("button", { name: "둘러보기 끝내기" });
+
+  test("start screen: whole globe, no country selected; closing a card goes back to that state", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByText("지구본에서 나라를 누르면 국가 정보가 열립니다")).toBeVisible();
+    await expect(page.getByRole("region", { name: /정보$/ })).toHaveCount(0); // 국가 카드 없음 (예전: 대한민국 자동 선택)
+    expect(new URL(page.url()).searchParams.has("country")).toBe(false);
+    await searchCountry(page, "대한민국");
+    await card(page, "대한민국").getByRole("button", { name: "국가 카드 닫기" }).click();
+    await expect(page.getByRole("region", { name: /정보$/ })).toHaveCount(0);
+    await expect(page).not.toHaveURL(/country=/); // 닫으면 주소도 시작 화면과 같게
+  });
+
+  test("fills the browser window with space; Esc returns to the dashboard with the same country", async ({ page }) => {
+    await page.goto("/?country=JP");
+    await expect(card(page, "일본")).toBeVisible();
+    await enter(page).click();
+    await expect(exit(page)).toBeFocused();
+    const vp = page.viewportSize()!;
+    const box = (await globe(page).locator("> div").first().boundingBox())!;
+    expect([box.x, box.y, box.width, box.height]).toEqual([0, 0, vp.width, vp.height]);
+    await expect(card(page, "일본")).toBeHidden(); // 국가 카드·뉴스 띠는 둘러보기에서 숨김
+    await expect(globe(page).getByText("준비 중입니다")).toHaveCount(0);
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe("hidden");
+    await page.keyboard.press("Escape");
+    await expect(exit(page)).toHaveCount(0);
+    await expect(enter(page)).toBeFocused();
+    await expect(card(page, "일본")).toBeVisible();
+    await expect(page).toHaveURL(/country=JP/);
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
+  });
+
+  test("auto-rotate starts on entering, stops on input, resumes after 30 s idle, and can be turned off", async ({ page }) => {
+    await page.clock.install();
+    await page.goto("/?country=");
+    const section = globe(page);
+    await expect(section).toHaveAttribute("data-auto-rotate", "off"); // 대시보드에서는 돌지 않음
+    await enter(page).click();
+    await expect(section).toHaveAttribute("data-auto-rotate", "on"); // 들어가자마자 회전
+    await page.mouse.click(vpCenter(page).x, vpCenter(page).y); // 화면 클릭 → 멈추고 30초 셈
+    await expect(section).toHaveAttribute("data-auto-rotate", "off");
+    await page.clock.fastForward(29_000);
+    await expect(section).toHaveAttribute("data-auto-rotate", "off");
+    await page.clock.fastForward(2_000);
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    const toggle = page.getByRole("button", { name: "자동 회전" });
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(section).toHaveAttribute("data-auto-rotate", "off");
+    await page.clock.fastForward(61_000);
+    await expect(section).toHaveAttribute("data-auto-rotate", "off");
+    await toggle.click(); // 다시 켜면 바로 회전
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    await exit(page).click();
+    await expect(page.getByRole("button", { name: "자동 회전" })).toHaveCount(0); // 대시보드에서는 자동 회전 없음
+  });
+
+  test("rotate button starts/stops at once and follows the real state when user input stops the rotation", async ({ page }) => {
+    await page.clock.install();
+    await page.goto("/?country=");
+    const section = globe(page);
+    await enter(page).click();
+    const spin = page.getByRole("button", { name: "지구본 회전" });
+    await expect(spin).toHaveAttribute("aria-pressed", "true"); // 들어가자마자 회전 중 → ⏸
+    await spin.click(); // 회전 중에 누르면 멈춤
+    await expect(spin).toHaveAttribute("aria-pressed", "false");
+    await expect(section).toHaveAttribute("data-auto-rotate", "off");
+    await spin.click(); // 멈춘 상태에서 누르면 바로 회전
+    await expect(spin).toHaveAttribute("aria-pressed", "true");
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    await page.mouse.click(vpCenter(page).x, vpCenter(page).y); // 내가 조작해서 멈추면 버튼도 ▶로
+    await expect(spin).toHaveAttribute("aria-pressed", "false");
+    await page.clock.fastForward(31_000); // 자동 회전 켜짐: 30초 뒤 다시 회전, 버튼도 ⏸로
+    await expect(spin).toHaveAttribute("aria-pressed", "true");
+
+    await page.getByRole("button", { name: "자동 회전" }).click(); // 자동 회전 끔 → 멈춤
+    await expect(spin).toHaveAttribute("aria-pressed", "false");
+    await spin.click(); // 자동 회전이 꺼져 있어도 버튼으로는 바로 회전
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    await page.mouse.click(vpCenter(page).x, vpCenter(page).y);
+    await expect(spin).toHaveAttribute("aria-pressed", "false");
+    await page.clock.fastForward(61_000); // 자동 회전이 꺼져 있으니 다시 돌지 않음
+    await expect(section).toHaveAttribute("data-auto-rotate", "off");
+    await expect(spin).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+function vpCenter(page: Page) {
+  const vp = page.viewportSize()!;
+  return { x: Math.round(vp.width / 2), y: Math.round(vp.height / 2) };
+}
