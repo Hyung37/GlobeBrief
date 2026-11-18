@@ -1,4 +1,4 @@
-# AI 분석 계약: `POST /v1/analyze-article` (prompt_version `article-v1`)
+# AI 분석 계약: `POST /v1/analyze-article` (prompt_version `article-v2`)
 
 TRD §8을 구체화한 계약. Python(Pydantic, `services/ai/app/schemas.py`)과 TS(Zod, `lib/contracts/ai.ts`)가 같은 형태를 검증한다.
 
@@ -35,7 +35,7 @@ TRD §8을 구체화한 계약. Python(Pydantic, `services/ai/app/schemas.py`)�
      "evidence_text": "string",
      "valid_from": "YYYY-MM-DD | null", "valid_to": "YYYY-MM-DD | null"}
   ],
-  "prompt_version": "article-v1"
+  "prompt_version": "article-v2"
 }
 ```
 
@@ -53,8 +53,8 @@ TRD §8을 구체화한 계약. Python(Pydantic, `services/ai/app/schemas.py`)�
     {"language": "ko|en", "title": "string", "key_points": ["string"], "evidence_refs": ["e1"]}
   ],
   "translations": [
-    {"language": "ko|en", "title": "string", "text": "string|null",
-     "scope": "title|excerpt|full_text", "omitted": false}
+    {"language": "ko|en", "title": "string", "text": null,
+     "scope": "title", "omitted": false}   // v2: 제목만 번역, text는 항상 null
   ],
   "countries": [{"code": "US", "role": "occurrence|participant|background", "evidence_refs": ["e1"]}],
   "entities":  [{"entity_id": "...", "role": "subject|object|participant|background", "evidence_refs": ["e1"]}],
@@ -71,7 +71,7 @@ TRD §8을 구체화한 계약. Python(Pydantic, `services/ai/app/schemas.py`)�
   "event": {"type": "string|null", "actors": ["entity id or name"], "targets": ["..."],
             "occurred_at": "string|null", "new_facts": ["string"]} | null,
   "usage": {"input_tokens": 0, "output_tokens": 0, "estimated": false},
-  "model": "string", "prompt_version": "article-v1",
+  "model": "string", "prompt_version": "article-v2",
   "validation": {"status": "passed|failed", "issues": [{"code": "string", "detail": "string"}]}
 }
 ```
@@ -88,3 +88,5 @@ TRD §8을 구체화한 계약. Python(Pydantic, `services/ai/app/schemas.py`)�
 8. none/insufficient 매치는 relevance `low` 이어야 함.
 
 형식 오류(JSON 파싱/스키마)는 같은 작업에서 최대 1회 교정 재요청, 그래도 실패하면 502 `AI_OUTPUT_INVALID` (retryable=true).
+
+**article-v2 (2026-11-18)**: 번역은 제목만 한다. 기사 본문 번역은 언론사 저작물의 2차적 저작물이라 만들지도 저장하지도 않는다 — 프롬프트(`prompts/article_v2.md`)·구조화 출력 스키마(`scope` enum = `title`)로 요청하고, AI 서비스가 응답 직전에 `text`를 null로 정리하며(`title_only_translations`), 파이프라인이 저장 전에 한 번 더 걸러내고(`withoutTranslatedText`), DB 제약이 거부한다(`20261118130000_drop_translated_text.sql`).

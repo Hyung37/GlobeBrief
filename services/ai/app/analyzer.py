@@ -28,7 +28,7 @@ from .schemas import (
 )
 from .validate import validate_output
 
-PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "article_v1.md"
+PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "article_v2.md"
 _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
 _MAX_REPAIR_ECHO = 20_000  # chars of the invalid output echoed back in the repair request
 
@@ -176,6 +176,13 @@ class _UsageAcc:
 # --------------------------------------------------------------------------- entry point
 
 
+def title_only_translations(output: ModelOutput) -> ModelOutput:
+    """article-v2: 번역은 제목만. 모델이 본문을 번역해 와도 버린다 (기사 본문 번역 = 2차적 저작물, 저장·공개하지 않음)."""
+    return output.model_copy(
+        update={"translations": [t.model_copy(update={"text": None, "scope": "title", "omitted": False}) for t in output.translations]}
+    )
+
+
 async def analyze_article(request: AnalyzeRequest, provider: LLMProvider) -> AnalyzeResponse:
     system = load_system_prompt()
     analyzed_text, analyzed_range = prepare_text(request)
@@ -201,7 +208,7 @@ async def analyze_article(request: AnalyzeRequest, provider: LLMProvider) -> Ana
         except ValueError:
             raise AnalysisError(502, "AI_OUTPUT_INVALID", True, usage.to_usage()) from None
 
-    output = resolve_offsets(output, request.article.title, analyzed_text)
+    output = title_only_translations(resolve_offsets(output, request.article.title, analyzed_text))
     issues = validate_output(request, analyzed_text, output)
     return AnalyzeResponse(
         **output.model_dump(),

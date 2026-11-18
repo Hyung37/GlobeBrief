@@ -94,6 +94,16 @@ describe("withoutTranslatedText (AI 결과 저장 전 — 번역 본문은 저�
     expect(src).not.toMatch(/translated_excerpt: t\?\.text/);
   });
 
+  it("AI에도 제목만 번역하라고 요청한다 — 파이프라인과 AI 서비스의 프롬프트 버전이 같다 (다르면 모든 분석이 422)", () => {
+    const ts = /const PROMPT_VERSION = "([^"]+)"/.exec(readFileSync(path.join(root, "scripts/run-pipeline.ts"), "utf8"))![1];
+    const py = /^PROMPT_VERSION = "([^"]+)"/m.exec(readFileSync(path.join(root, "services/ai/app/schemas.py"), "utf8"))![1];
+    expect(ts).toBe(py);
+    expect(ts).toBe("article-v2");
+    const prompt = readFileSync(path.join(root, "services/ai/prompts/article_v2.md"), "utf8");
+    expect(prompt).toContain("Translate the title only");
+    expect(readFileSync(path.join(root, "services/ai/app/analyzer.py"), "utf8")).toContain('"article_v2.md"');
+  });
+
   it("DB도 번역 본문을 받지 않고, 이미 저장된 것은 지운다 (마이그레이션)", () => {
     const sql = readFileSync(path.join(root, "supabase/migrations/20261118130000_drop_translated_text.sql"), "utf8").replace(/--[^\n]*/g, "").replace(/\s+/g, " ").toLowerCase();
     const clean = sql.indexOf("update public.analysis_runs");

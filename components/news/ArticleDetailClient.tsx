@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import type { Lang } from "@/lib/contracts/ai";
 import type { ArticleDetail, MatchView } from "@/lib/contracts/domain";
 import { useApi } from "@/lib/client/hooks";
@@ -21,8 +21,8 @@ const ROLE_LABEL: Record<string, string> = {
 export function ArticleDetailClient({ id, initialView }: { id: string; initialView?: "original" | Lang }) {
   const { lang, timezone } = useApp();
   const { state, reload } = useApi<ArticleDetail>(`/api/news/${encodeURIComponent(id)}`);
-  // "auto" = the reader's language when a translation exists, else the original.
-  const [choice, setView] = useState<"auto" | "original" | Lang>(initialView ?? "auto");
+  // 제목 표시 언어: "auto" = 읽는 사람의 언어로 번역한 제목이 있으면 그것, 없으면 원제 (?view=original|ko|en으로 고정)
+  const choice = initialView ?? "auto";
 
   // #summary / #why links arrive before the content exists; scroll once it has rendered.
   const loaded = state.status === "ok";
@@ -60,7 +60,7 @@ export function ArticleDetailClient({ id, initialView }: { id: string; initialVi
           <AnalysisBadge status={a.analysis_status} />
         </div>
         <h1 className="text-3xl font-extrabold leading-tight tracking-tight">{translation ? translation.title : a.title}</h1>
-        {translation && <p className="text-sm text-muted">원제: {a.title}</p>}
+        {translation && <p className="text-sm text-muted">AI 번역 제목 · 원제: {a.title}</p>}
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm text-muted">
           <dt>언론사</dt>
           <dd>
@@ -103,54 +103,16 @@ export function ArticleDetailClient({ id, initialView }: { id: string; initialVi
         </section>
       )}
 
-      {!a.is_synthetic ? (
-        // 언론사 기사: 본문·번역 본문은 저작권 때문에 싣지 않는다 (lib/news/display.ts). 제목 번역은 위 제목에
-        <section aria-labelledby="body" className="rounded-xl bg-soft p-5 text-sm ring-1 ring-line">
-          <h2 id="body" className="font-bold">기사 본문</h2>
-          <p className="mt-1 text-muted">
-            기사 본문은 언론사의 저작물이라 이 서비스에 싣지 않습니다.{" "}
-            <a href={a.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent underline">
-              {a.source}에서 원문 읽기 ↗
-            </a>
-          </p>
-        </section>
-      ) : (
-      <section aria-labelledby="body">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="body" className="font-bold">본문</h2>
-          <div className="flex gap-1" role="group" aria-label="표시 언어">
-            <button aria-pressed={view === "original"} onClick={() => setView("original")} className={`rounded px-2 py-1 text-xs ${view === "original" ? "bg-accent text-white" : "border border-line text-muted"}`}>
-              원문 ({LANG_LABEL[a.original_language]})
-            </button>
-            {(["ko", "en"] as Lang[])
-              .filter((l) => l !== a.original_language)
-              .map((l) => (
-                <button
-                  key={l}
-                  disabled={!an?.translations[l]}
-                  aria-pressed={view === l}
-                  onClick={() => setView(l)}
-                  className={`rounded px-2 py-1 text-xs disabled:opacity-40 ${view === l ? "bg-accent text-white" : "border border-line text-muted"}`}
-                >
-                  AI 번역 ({LANG_LABEL[l]})
-                </button>
-              ))}
-          </div>
-        </div>
-        <div className="mt-2 rounded-xl bg-soft p-5 leading-relaxed ring-1 ring-line">
-          {view === "original" ? (
-            a.text ? <p className="whitespace-pre-wrap">{a.text}</p> : <p className="text-muted">본문을 확보하지 못했습니다(제목만 제공). 원문 링크에서 확인하세요.</p>
-          ) : translation?.text ? (
-            <>
-              <Pill cls="border-line text-muted">AI 번역 · 범위: {translation.scope === "full_text" ? "본문 전체" : translation.scope === "excerpt" ? "제공된 발췌" : "제목"}</Pill>
-              <p className="mt-2 whitespace-pre-wrap">{translation.text}</p>
-            </>
-          ) : (
-            <p className="text-muted">확보한 본문이 없어 제목만 번역했습니다. 전체 번역은 제공하지 않습니다.</p>
-          )}
-        </div>
+      {/* 본문·본문 번역은 싣지 않는다 (언론사 저작물 — lib/news/display.ts, AI는 제목만 번역: prompts/article_v2.md). 제목 번역은 위 제목에 */}
+      <section aria-labelledby="body" className="rounded-xl bg-soft p-5 text-sm ring-1 ring-line">
+        <h2 id="body" className="font-bold">기사 본문</h2>
+        <p className="mt-1 text-muted">
+          기사 본문은 언론사의 저작물이라 이 서비스에 싣거나 번역하지 않습니다.{" "}
+          <a href={a.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent underline">
+            {a.source}에서 원문 읽기 ↗
+          </a>
+        </p>
       </section>
-      )}
 
       {an && (
         <section id="why" aria-labelledby="why-h" className="flex scroll-mt-28 flex-col gap-3">

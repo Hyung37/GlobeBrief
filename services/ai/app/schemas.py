@@ -1,4 +1,4 @@
-"""Pydantic v2 models for docs/contracts/ai-analyze-article.md (prompt_version article-v1).
+"""Pydantic v2 models for docs/contracts/ai-analyze-article.md (prompt_version article-v2).
 
 Offsets everywhere are Unicode code point indices (Python str indexing), start inclusive,
 end exclusive.
@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-PROMPT_VERSION = "article-v1"
+PROMPT_VERSION = "article-v2"
 MAX_TEXT_CODE_POINTS = 8000
 MAX_CANDIDATES = 20
 MAX_RELATIONS = 50
@@ -112,7 +112,7 @@ class AnalyzeRequest(_Strict):
     target_languages: list[Language] = Field(min_length=1, max_length=2)
     candidate_entities: list[CandidateEntity] = Field(default_factory=list, max_length=MAX_CANDIDATES)
     approved_relations: list[ApprovedRelation] = Field(default_factory=list, max_length=MAX_RELATIONS)
-    prompt_version: Literal["article-v1"]
+    prompt_version: Literal["article-v2"]
 
     @model_validator(mode="after")
     def _unique(self) -> "AnalyzeRequest":
@@ -233,7 +233,7 @@ class AnalyzeResponse(ModelOutput):
     analyzed_range: AnalyzedRange
     usage: Usage
     model: str
-    prompt_version: Literal["article-v1"]
+    prompt_version: Literal["article-v2"]
     validation: ValidationResult
 
 
@@ -273,7 +273,8 @@ MODEL_OUTPUT_JSON_SCHEMA: dict = _obj(
                     "language": _LANG,
                     "title": _STR,
                     "text": _NULLABLE_STR,
-                    "scope": {"type": "string", "enum": ["title", "excerpt", "full_text"]},
+                    # article-v2: 제목만 번역한다 (본문 번역은 기사의 2차적 저작물이라 만들지 않는다)
+                    "scope": {"type": "string", "enum": ["title"]},
                     "omitted": {"type": "boolean"},
                 }
             )

@@ -25,7 +25,7 @@ import { combineProviders, rssProvider } from "../lib/providers/news/rss";
 import { fixtureNewsProvider } from "../lib/providers/news/fixture";
 import type { NewsProvider, RawArticle } from "../lib/providers/news/types";
 
-const PROMPT_VERSION = "article-v1";
+const PROMPT_VERSION = "article-v2"; // services/ai/app/schemas.py와 같아야 한다 (v2: 제목만 번역)
 const MAX_TEXT = 8000;
 const BACKFILL_HOURS = 24;
 const OVERLAP_MIN = 30;

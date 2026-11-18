@@ -46,7 +46,7 @@ def base_request(**overrides) -> dict:
                 "valid_to": "2026-12-31",
             }
         ],
-        "prompt_version": "article-v1",
+        "prompt_version": "article-v2",
     }
     for key, value in overrides.items():
         req[key] = value

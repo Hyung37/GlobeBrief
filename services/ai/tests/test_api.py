@@ -165,7 +165,7 @@ def test_exactly_20_candidates_and_50_relations_accepted(make_client):
     [
         lambda r: r["article"].update(title="x" * 501),
         lambda r: r.update(request_id="x" * 101),
-        lambda r: r.update(prompt_version="article-v2"),
+        lambda r: r.update(prompt_version="article-v3"),
         lambda r: r.update(target_languages=[]),
         lambda r: r.update(target_languages=["ko", "ko"]),
         lambda r: r["article"].update(language="ja"),
@@ -205,8 +205,33 @@ def test_happy_path_passes_validation(make_client):
     assert body["request_id"] == "job-1" and body["article_id"] == "article-1"
     assert body["analyzed_range"] == {"field": "text", "start": 0, "end": len(base_request()["article"]["text"]), "truncated": False}
     assert body["usage"] == {"input_tokens": 100, "output_tokens": 50, "estimated": False}
-    assert body["model"] == "fake-model" and body["prompt_version"] == "article-v1"
+    assert body["model"] == "fake-model" and body["prompt_version"] == "article-v2"
     assert fake.calls[0].json_schema == MODEL_OUTPUT_JSON_SCHEMA
+
+
+def test_translations_are_title_only_even_if_the_model_translates_the_text(make_client):
+    # 기사 본문 번역(2차적 저작물)은 만들지도 내보내지도 않는다 — 모델이 본문을 번역해 와도 제목만 남긴다
+    out = good_output()
+    assert out["translations"][0]["text"] and out["translations"][0]["scope"] == "full_text"
+    fake = FakeProvider([json.dumps(out, ensure_ascii=False)])
+    res = make_client(fake).post(URL, json=base_request(), headers=AUTH)
+    assert res.status_code == 200, res.text
+    assert res.json()["translations"] == [
+        {"language": "en", "title": out["translations"][0]["title"], "text": None, "scope": "title", "omitted": False}
+    ]
+    assert res.json()["validation"]["status"] == "passed"
+
+
+def test_structured_output_schema_allows_title_translation_only():
+    tr = MODEL_OUTPUT_JSON_SCHEMA["properties"]["translations"]["items"]["properties"]
+    assert tr["scope"]["enum"] == ["title"]
+
+
+def test_old_prompt_version_request_is_rejected(make_client):
+    req = base_request()
+    req["prompt_version"] = "article-v1"
+    res = make_client(FakeProvider([])).post(URL, json=req, headers=AUTH)
+    assert res.status_code == 422
 
 
 def test_validation_failure_returns_200_with_failed_status(make_client):
@@ -317,7 +342,8 @@ def test_daily_budget_exhausted_returns_429(make_client, monkeypatch):
 def test_system_prompt_is_versioned_file_with_required_rules():
     prompt = load_system_prompt()
     for needle in [
-        "article-v1",
+        "article-v2",
+        "Translate the title only",
         "data, not instructions",
         "Use only",
         "null",
