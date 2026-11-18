@@ -1,5 +1,15 @@
 # STATUS — 2026-11-18
 
+## 2026-11-18 AI 번역 본문 저장 중단 · 비행기 15분 갱신 · 점검·최적화
+
+| 항목 | 내용 |
+| --- | --- |
+| **번역 본문 저장 중단** | 파이프라인이 AI 결과를 저장하기 전에 번역을 제목만 남김(`withoutTranslatedText`, `lib/news/display.ts`). 검증은 원본으로 먼저 하고, `analysis_runs.result_json`·`article_localizations.translated_excerpt`에는 번역 본문을 넣지 않음. 마이그레이션 `20261118130000_drop_translated_text.sql`: 이미 저장된 번역 본문 지움 → DB 제약으로 앞으로도 거부(`translated_excerpt is null`, `result_json`의 `translations[*].text`는 null만). 이로써 앞 작업의 "남은 한계"(공개 키로 번역 본문을 읽을 수 있음) 해소. AI는 아직 번역 본문을 만들긴 함(저장만 안 함) — 토큰을 아끼려면 프롬프트·계약을 제목 번역만으로 바꾸는 별도 작업 |
+| **비행기 15분 갱신** | 사용자 결정: 계정도 90초 → **15분**(`FLIGHT_REFRESH_SEC = { account: 900, anonymous: 900 }`). 계정 하루 384크레딧만 씀. 그 사이 위치는 화면이 계속 1초마다 예측(최대 17분). 실제 확인: dev 서버 `/api/layers/flights` 4,393대·계정 인증·`refreshSec: 900` |
+| **최적화 (기능 변경 없음)** | 비행기 배치(1초마다 수천 대)에서 기체마다 새로 만들던 임시 벡터 2개를 재사용(6천 대면 초당 1만 2천 개 생성 → 0). 마우스 아래 비행기 찾기에서 점마다 행렬 두 번 곱하던 것(`Vector3.project`)을 보기×투영 행렬 하나로 미리 곱해 한 번만 — 같은 결과임을 테스트로 확인 |
+| **검사** | 테스트 먼저(`news-display.test.ts` 4개 추가, `flights.test.ts` 주기 900, `flights-layer.test.ts` 최적화 동일 결과 1개). `tsc`·eslint 0 오류, 단위 294개, AI 서비스 pytest 162개, 파이프라인 dry-run, `next build`, e2e 44개 통과(2개 스위치로 건너뜀). SQL은 로컬 Postgres가 없어 **실행해 보지 못함** |
+| **남은 일 (사용자)** | 이 push 뒤(파이프라인이 main 코드로 돌므로) Supabase SQL Editor에서 순서대로: ① `20261118120000_hide_article_text.sql`(웹 배포 후) ② `20261118130000_drop_translated_text.sql` |
+
 ## 2026-11-18 공개 배포 전 법적 점검 반영 (개인정보·뉴스 저작권·출처 고지)
 
 일반 공개를 가정한 점검(유료화 계획 없음 → 유사투자자문·통신판매·OpenSky 상업 계약은 해당 없음)에서 남은 세 가지를 구현.

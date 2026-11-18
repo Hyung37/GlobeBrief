@@ -25,15 +25,19 @@ export function globeXYZ(lat: number, lng: number, alt: number, radius: number) 
  * 그 자리에서 비행기 모형의 방향: up = 지구 바깥, forward = 진행 방향(북쪽 0° 시계 방향), right = 오른쪽 날개.
  * 모형은 기수가 +Y, 오른쪽 날개가 +X, 위가 +Z인 납작한 모양이라 이 세 축을 그대로 회전으로 쓴다.
  */
+// 1초마다 비행기 수천 대에 쓰는 임시 벡터 (매번 새로 만들지 않는다)
+const north = new Vector3();
+const east = new Vector3();
+
 export function flightBasis(lat: number, lng: number, trackDeg: number, out?: { up: Vector3; forward: Vector3; right: Vector3 }) {
   const b = out ?? { up: new Vector3(), forward: new Vector3(), right: new Vector3() };
   const p = globeXYZ(lat, lng, 0, 1);
   b.up.set(p.x, p.y, p.z).normalize();
   // 북쪽 = 북극 방향(+Y)을 그 자리 지면에 눕힌 것. 극 바로 위에서는 정해지지 않으므로 +Z를 대신 쓴다
-  const north = new Vector3(0, 1, 0).addScaledVector(b.up, -b.up.y);
+  north.set(0, 1, 0).addScaledVector(b.up, -b.up.y);
   if (north.lengthSq() < 1e-12) north.set(0, 0, 1).addScaledVector(b.up, -b.up.z);
   north.normalize();
-  const east = new Vector3().crossVectors(north, b.up);
+  east.crossVectors(north, b.up);
   const t = (trackDeg * Math.PI) / 180;
   b.forward.copy(north).multiplyScalar(Math.cos(t)).addScaledVector(east, Math.sin(t)).normalize();
   b.right.crossVectors(b.forward, b.up).normalize();
@@ -180,6 +184,7 @@ export function setFlightHighlight(layer: FlightLayer, point: FlightPoint | null
 
 const sp = new Vector3();
 const cam = new Vector3();
+const viewProj = new Matrix4();
 
 /**
  * 마우스(화면 픽셀 mx, my) 아래 비행기: 화면에서 `maxPx` 안에 있는 가장 가까운 비행기.
@@ -188,12 +193,14 @@ const cam = new Vector3();
  */
 export function pickFlightOnScreen(points: FlightPoint[], camera: Camera, width: number, height: number, mx: number, my: number, maxPx: number): FlightPoint | null {
   camera.getWorldPosition(cam);
+  // 화면 좌표 변환(보기 × 투영)을 한 번만 곱해 둔다 — 점마다 두 번 곱하던 Vector3.project와 같은 결과
+  viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   let best: FlightPoint | null = null;
   let bestD2 = maxPx * maxPx;
   for (const p of points) {
     // 지구 바깥을 향한 면이 카메라 쪽인지 (점의 법선 · 카메라 방향 > 0)
     if (p.x * (cam.x - p.x) + p.y * (cam.y - p.y) + p.z * (cam.z - p.z) <= 0) continue;
-    sp.set(p.x, p.y, p.z).project(camera);
+    sp.set(p.x, p.y, p.z).applyMatrix4(viewProj);
     if (sp.z > 1) continue;
     const sx = ((sp.x + 1) / 2) * width;
     const sy = ((1 - sp.y) / 2) * height;

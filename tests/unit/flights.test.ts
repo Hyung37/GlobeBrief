@@ -115,8 +115,8 @@ describe("nearestFlight (누른 곳에서 가장 가까운 비행기)", () => {
 });
 
 describe("호출 주기와 OpenSky 하루 크레딧 (전 세계 1회 = 4크레딧)", () => {
-  it("계정 90초·익명 15분이면 하루 종일 켜 둬도 한도 안", () => {
-    expect(FLIGHT_REFRESH_SEC.account).toBe(90);
+  it("계정·익명 모두 15분마다 — 하루 종일 켜 둬도 한도 안", () => {
+    expect(FLIGHT_REFRESH_SEC.account).toBe(900);
     expect(FLIGHT_REFRESH_SEC.anonymous).toBe(900);
     expect(creditsPerDay(FLIGHT_REFRESH_SEC.account)).toBeLessThanOrEqual(OPENSKY_DAILY_CREDITS.account);
     expect(creditsPerDay(FLIGHT_REFRESH_SEC.anonymous)).toBeLessThanOrEqual(OPENSKY_DAILY_CREDITS.anonymous);

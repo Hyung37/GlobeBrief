@@ -69,7 +69,7 @@ world-atlas (ISC, Natural Earth public domain). 지구본 국경은 촘촘한 1:
 | --- | --- | --- | --- | --- |
 | 지진 | USGS 지진 피드(규모 4.5+, 7일) + ShakeMap 진도 등고선 | 없음 | 10분(피해 범위 1시간) | 공개 자료 |
 | 위성 | CelesTrak 궤도 자료(TLE) | 없음 | 2시간 | 위치는 브라우저가 1초마다 계산(satellite.js) |
-| 비행기(구독자 전용) | OpenSky Network `/states/all` | `OPENSKY_CLIENT_ID`·`OPENSKY_CLIENT_SECRET`(OAuth2, 서버 전용). 없으면 익명 | 계정 90초 · 익명 15분 | 하루 크레딧 계정 4,000·익명 400, 전 세계 1회 4크레딧(공식 문서 2026-11-18 확인). **상업적 이용은 OpenSky에 별도 문의** — 실제 결제를 받는 구독 전에 라이선스 확인 |
+| 비행기(구독자 전용) | OpenSky Network `/states/all` | `OPENSKY_CLIENT_ID`·`OPENSKY_CLIENT_SECRET`(OAuth2, 서버 전용). 없으면 익명 | 15분 (계정·익명 같음) | 하루 크레딧 계정 4,000·익명 400, 전 세계 1회 4크레딧(공식 문서 2026-11-18 확인). **상업적 이용은 OpenSky에 별도 문의** — 실제 결제를 받는 구독 전에 라이선스 확인 |
 
 `LAYERS_OFFLINE=1`이면 세 레이어 모두 외부 호출 없이 503을 돌려준다(E2E). 비행기는 그 전에 구독자 확인(401/403)을 먼저 한다.
 

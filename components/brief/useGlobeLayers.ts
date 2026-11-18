@@ -56,7 +56,7 @@ export function useGlobeLayers(active: boolean, flightsAllowed: boolean) {
     return () => window.clearInterval(id);
   }, [active, on.earthquakes, reloadQuakes]);
 
-  // 비행기: 서버가 다시 받는 주기(계정 90초·익명 15분)마다 다시 묻는다. 그 사이 위치는 화면이 예측한다
+  // 비행기: 서버가 다시 받는 주기(15분)마다 다시 묻는다. 그 사이 위치는 화면이 예측한다
   const reloadFlights = flights.reload;
   const flightRefreshMs = (flights.data?.refreshSec ?? FLIGHT_REFRESH_SEC.account) * 1000;
   useEffect(() => {

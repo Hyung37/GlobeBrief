@@ -15,6 +15,7 @@ import type { AnalyzeRequest, AnalyzeResponse } from "../lib/contracts/ai";
 import { normalizeUrl } from "../lib/pipeline/url";
 import { cpLength, cpSlice } from "../lib/pipeline/text";
 import { validateAnalysis } from "../lib/pipeline/validate";
+import { withoutTranslatedText } from "../lib/news/display";
 import { assignCluster, type ClusterState } from "../lib/pipeline/cluster";
 import { decideDelivery, type DeliveryInterest } from "../lib/pipeline/delivery";
 import { callAnalyze, AiCallError } from "../lib/pipeline/ai-client";
@@ -234,13 +235,15 @@ async function analyzeOne(
     return finish(db, job.id, status, "VALIDATION", new Date(nextRetryAt(job.attempts, Date.now())).toISOString());
   }
 
+  // 번역 본문은 저장하지 않는다(제목만) — 기사 저작권, lib/news/display.ts
+  const stored = withoutTranslatedText(res);
   const run = await must<{ id: string }>(
     db
       .from("analysis_runs")
       .insert({
         article_id: art.id, content_hash: art.content_hash, model: res.model, prompt_version: res.prompt_version,
         relation_version: cat.relationVersion, status: "succeeded", input_tokens: res.usage.input_tokens,
-        output_tokens: res.usage.output_tokens, result_json: res,
+        output_tokens: res.usage.output_tokens, result_json: stored,
       })
       .select("id")
       .single(),
@@ -249,11 +252,11 @@ async function analyzeOne(
   const evs = (refs: string[]) => refs.map((r) => ev.get(r)).filter(Boolean);
 
   for (const s of res.summaries) {
-    const t = res.translations.find((x) => x.language === s.language);
+    const t = stored.translations.find((x) => x.language === s.language);
     await must(db.from("article_localizations").insert({
       article_id: art.id, analysis_id: run.id, language: s.language,
       translated_title: t?.title ?? (s.language === art.original_language ? art.title : s.title),
-      summary_json: { title: s.title, key_points: s.key_points }, translated_excerpt: t?.text ?? null,
+      summary_json: { title: s.title, key_points: s.key_points }, translated_excerpt: null,
     }));
   }
   if (res.entities.length) {

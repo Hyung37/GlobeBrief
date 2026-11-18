@@ -77,6 +77,21 @@ describe("pickFlightOnScreen (마우스 아래 비행기 — 화면 픽셀 기�
     expect(east?.flight.id).toBe("east");
   });
 
+  it("미리 곱한 보기×투영 행렬로 찾아도 점마다 project()한 결과와 같다 (최적화 확인)", () => {
+    const cam2 = new PerspectiveCamera(40, W / H, 0.1, 5000);
+    cam2.position.set(120, 150, 210);
+    cam2.lookAt(0, 0, 0);
+    cam2.updateMatrixWorld();
+    const pts = [[37.5, 127], [10, 60], [-20, 140], [55, 20], [0, 100]].map(([la, ln], i) => at(la, ln, `p${i}`));
+    for (const p of pts) {
+      const s = new Vector3(p.x, p.y, p.z).project(cam2);
+      const sx = ((s.x + 1) / 2) * W;
+      const sy = ((1 - s.y) / 2) * H;
+      const visible = p.x * (cam2.position.x - p.x) + p.y * (cam2.position.y - p.y) + p.z * (cam2.position.z - p.z) > 0;
+      expect(pickFlightOnScreen(pts, cam2, W, H, sx, sy, 0.5)?.flight.id ?? null, p.flight.id).toBe(visible ? p.flight.id : null);
+    }
+  });
+
   it("지구 뒤편 비행기는 화면에 겹쳐 보여도 고르지 않는다", () => {
     expect(pickFlightOnScreen([at(0, 180)], camera, W, H, W / 2, H / 2, 12)).toBeNull();
   });

@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import type { AnalyzeResponse } from "@/lib/contracts/ai";
 import type { ArticleCard, ArticleDetail } from "@/lib/contracts/domain";
-import { QUOTE_MAX_CHARS, clipQuote, publicCard, publicDetail } from "@/lib/news/display";
+import { QUOTE_MAX_CHARS, clipQuote, publicCard, publicDetail, withoutTranslatedText } from "@/lib/news/display";
+
+const root = path.resolve(import.meta.dirname, "../..");
 
 // 언론사 기사의 저작권: 공개 화면·API에는 제목·원문 링크·짧은 인용·AI가 쓴 요약만 내보낸다.
 // 피드 요약문(본문)·번역 본문·언론사 이미지는 내보내지 않는다. 시연용 가상 기사(직접 쓴 글)는 그대로.
@@ -57,6 +62,48 @@ const detail: ArticleDetail = {
     cluster_id: null,
   },
 };
+
+describe("withoutTranslatedText (AI 결과 저장 전 — 번역 본문은 저장하지 않는다)", () => {
+  const res = {
+    model: "m",
+    translations: [
+      { language: "en", title: "Chip exports rise", text: "Full translated excerpt…", scope: "excerpt", omitted: false },
+      { language: "ko", title: "제목만", text: null, scope: "title", omitted: false },
+    ],
+    summaries: [{ language: "ko", title: "요약", key_points: ["AI가 쓴 요약"] }],
+  } as unknown as AnalyzeResponse;
+
+  it("번역은 제목만 남기고 본문은 null, 범위는 title", () => {
+    const out = withoutTranslatedText(res);
+    expect(out.translations).toEqual([
+      { language: "en", title: "Chip exports rise", text: null, scope: "title", omitted: false },
+      { language: "ko", title: "제목만", text: null, scope: "title", omitted: false },
+    ]);
+    expect(out.summaries).toEqual(res.summaries); // 요약(AI가 쓴 글)은 그대로
+  });
+
+  it("원본 객체를 바꾸지 않는다 (검증은 원본으로 이미 끝남)", () => {
+    withoutTranslatedText(res);
+    expect(res.translations[0].text).toBe("Full translated excerpt…");
+  });
+
+  it("파이프라인은 걸러낸 결과만 저장한다 (result_json·translated_excerpt)", () => {
+    const src = readFileSync(path.join(root, "scripts/run-pipeline.ts"), "utf8");
+    expect(src).toMatch(/withoutTranslatedText\(res\)/);
+    expect(src).not.toMatch(/result_json: res\b/);
+    expect(src).not.toMatch(/translated_excerpt: t\?\.text/);
+  });
+
+  it("DB도 번역 본문을 받지 않고, 이미 저장된 것은 지운다 (마이그레이션)", () => {
+    const sql = readFileSync(path.join(root, "supabase/migrations/20261118130000_drop_translated_text.sql"), "utf8").replace(/--[^\n]*/g, "").replace(/\s+/g, " ").toLowerCase();
+    const clean = sql.indexOf("update public.analysis_runs");
+    const check = sql.indexOf("add constraint analysis_runs_no_translated_text");
+    expect(clean).toBeGreaterThanOrEqual(0);
+    expect(sql.indexOf("update public.article_localizations set translated_excerpt = null")).toBeGreaterThanOrEqual(0);
+    expect(check).toBeGreaterThan(clean); // 지운 다음에 제약
+    expect(sql).toMatch(/add constraint article_localizations_no_translated_excerpt check \(translated_excerpt is null\)/);
+  });
+});
 
 describe("clipQuote (짧은 인용만)", () => {
   it("짧으면 그대로, 길면 글자 수(code point) 기준으로 자르고 …", () => {

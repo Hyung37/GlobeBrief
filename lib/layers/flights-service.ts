@@ -1,6 +1,6 @@
 import "server-only";
 // 비행기 실시간 위치(구독자 전용): OpenSky Network /states/all (전 세계 한 번 = 4크레딧).
-// 서버가 정해진 주기로만 받아 모든 구독자가 나눠 쓴다 — 계정 키가 있으면 90초, 없으면(익명) 15분.
+// 서버가 정해진 주기로만 받아 모든 구독자가 나눠 쓴다 — 계정·익명 모두 15분마다.
 // 누가 하루 종일 켜 둬도 하루 크레딧(계정 4,000 · 익명 400) 안에 든다 (lib/layers/flights.ts).
 // 키(OPENSKY_CLIENT_ID·OPENSKY_CLIENT_SECRET)는 서버 전용. 값은 로그·응답에 쓰지 않는다.
 import { ApiError } from "../api/http";

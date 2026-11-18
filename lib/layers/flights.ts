@@ -31,8 +31,8 @@ export const MAX_POSITION_AGE_SEC = 300;
 export const OPENSKY_DAILY_CREDITS = { anonymous: 400, account: 4000 } as const;
 export const GLOBAL_CALL_CREDITS = 4;
 
-/** 서버가 OpenSky를 다시 부르는 주기(초). 누가 하루 종일 켜 둬도 하루 크레딧 안에 들도록 */
-export const FLIGHT_REFRESH_SEC = { account: 90, anonymous: 900 } as const;
+/** 서버가 OpenSky를 다시 부르는 주기(초). 계정·익명 모두 15분 (2026-11-18 사용자 결정 — 계정은 하루 384크레딧만 씀) */
+export const FLIGHT_REFRESH_SEC = { account: 900, anonymous: 900 } as const;
 
 export function creditsPerDay(refreshSec: number, creditsPerCall = GLOBAL_CALL_CREDITS): number {
   return Math.ceil(86_400 / refreshSec) * creditsPerCall;
