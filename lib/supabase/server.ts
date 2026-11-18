@@ -21,10 +21,3 @@ export async function createSupabaseServerClient() {
   });
 }
 
-/** Verified user id from the session (never from the request body). */
-export async function getSessionUserId(): Promise<string | null> {
-  const sb = await createSupabaseServerClient();
-  const { data, error } = await sb.auth.getUser();
-  if (error || !data.user) return null;
-  return data.user.id;
-}

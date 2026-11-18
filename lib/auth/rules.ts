@@ -1,6 +1,7 @@
 // 회원가입·로그인 입력 규칙 — 화면(즉시 안내)과 서버(최종 검사)가 같은 규칙을 쓴다.
 // 계정은 Supabase Auth에 둔다. Supabase는 이메일이 필요하므로 아이디를 내부용 주소로 바꿔 쓴다(메일은 보내지 않음).
 import type { Plan } from "./plan";
+import type { Role } from "./member";
 
 export const GENDERS = { male: "남성", female: "여성", unknown: "알 수 없음" } as const;
 export type Gender = keyof typeof GENDERS;
@@ -65,10 +66,41 @@ export const REQUIRED_CONSENTS = {
   over14: `만 ${MIN_SIGNUP_AGE}세 이상만 가입할 수 있습니다.`,
 } as const;
 
+/** 학교 이메일로 받을 도메인 목록 (환경 변수 `NEXT_PUBLIC_SCHOOL_EMAIL_DOMAINS`, 쉼표로 여러 개). 비어 있으면 가입을 받지 않는다 */
+export function parseSchoolDomains(v: string | undefined): string[] {
+  return (v ?? "")
+    .split(",")
+    .map((d) => d.trim().toLowerCase().replace(/^@/, ""))
+    .filter(Boolean);
+}
+
+export const NAME_HINT = "실명 2~30자 (한글·영문)";
+export const STUDENT_ID_HINT = "숫자 5~12자리";
+
+/** 학교 이메일: 허용한 도메인과 정확히 같아야 한다 (school.ac.kr.evil.com·evilschool.ac.kr 같은 비슷한 주소는 거부) */
+export function checkSchoolEmail(v: string, domains: string[]): string | null {
+  const m = /^([a-z0-9._%+-]+)@([a-z0-9.-]+\.[a-z]{2,})$/.exec(v);
+  if (!m) return "학교 이메일 주소를 확인해 주세요.";
+  if (!domains.includes(m[2])) return `학교 이메일(${domains.map((d) => `@${d}`).join(", ")})만 가입할 수 있습니다.`;
+  return null;
+}
+
+export function checkFullName(v: string): string | null {
+  return /^[가-힣A-Za-z][가-힣A-Za-z .-]{0,28}[가-힣A-Za-z.]$/.test(v) ? null : `이름은 ${NAME_HINT}입니다.`;
+}
+
+export function checkStudentId(v: string): string | null {
+  return /^\d{5,12}$/.test(v) ? null : `학번은 ${STUDENT_ID_HINT}입니다.`;
+}
+
 /** 가입 요청 (화면 → 서버) */
 export interface SignupRequest {
   username: string;
   password: string;
+  /** 관리자가 수업 관계자인지 확인하는 데 쓴다 (승인 전 대기) */
+  schoolEmail: string;
+  fullName: string;
+  studentId: string;
   agreeTerms: boolean;
   agreePrivacy: boolean;
   over14: boolean;
@@ -78,30 +110,46 @@ export interface SignupRequest {
   gender?: Gender | "";
 }
 
-/** 서버 검사를 통과한 가입 정보 */
+/** 서버 검사를 통과한 가입 정보. 상태(승인 대기)·역할(일반)은 여기에 없다 — DB 기본값만 쓴다 */
 export interface SignupInput {
   username: string;
   password: string;
+  schoolEmail: string;
+  fullName: string;
+  studentId: string;
   birthDate: string | null;
   gender: Gender | null;
   agreeOptional: boolean;
 }
 
-type Invalid = { ok: false; field: string; message: string };
+type Invalid = { ok: false; field: string; message: string; code?: "SIGNUP_NOT_CONFIGURED" };
 
-/** 서버용 전체 검사. 통과하면 정리된 값(아이디는 소문자). 생년월일·성별은 선택 동의가 있을 때만 남긴다 */
-export function validateSignup(raw: unknown, today = kstDate()): { ok: true; value: SignupInput } | Invalid {
+/** 서버용 전체 검사. 통과하면 정리된 값(아이디·학교 이메일은 소문자). 생년월일·성별은 선택 동의가 있을 때만 남긴다 */
+export function validateSignup(raw: unknown, opts: { today?: string; schoolDomains: string[] }): { ok: true; value: SignupInput } | Invalid {
+  const today = opts.today ?? kstDate();
   const o = (raw ?? {}) as Record<string, unknown>;
   const username = String(o.username ?? "").trim().toLowerCase();
   const password = String(o.password ?? "");
+  const schoolEmail = String(o.schoolEmail ?? "").trim().toLowerCase();
+  const fullName = String(o.fullName ?? "").trim();
+  const studentId = String(o.studentId ?? "").trim();
   const u = checkUsername(username);
   if (u) return { ok: false, field: "username", message: u };
   const p = checkPassword(password, username);
   if (p) return { ok: false, field: "password", message: p };
+  if (!opts.schoolDomains.length)
+    return { ok: false, field: "schoolEmail", code: "SIGNUP_NOT_CONFIGURED", message: "아직 가입을 받지 않습니다 (학교 이메일 설정 전)." };
+  const e = checkSchoolEmail(schoolEmail, opts.schoolDomains);
+  if (e) return { ok: false, field: "schoolEmail", message: e };
+  const n = checkFullName(fullName);
+  if (n) return { ok: false, field: "fullName", message: n };
+  const sid = checkStudentId(studentId);
+  if (sid) return { ok: false, field: "studentId", message: sid };
   for (const [k, message] of Object.entries(REQUIRED_CONSENTS)) if (o[k] !== true) return { ok: false, field: k, message };
 
+  const base = { username, password, schoolEmail, fullName, studentId };
   const agreeOptional = o.agreeOptional === true;
-  if (!agreeOptional) return { ok: true, value: { username, password, birthDate: null, gender: null, agreeOptional } };
+  if (!agreeOptional) return { ok: true, value: { ...base, birthDate: null, gender: null, agreeOptional } };
   const birthDate = String(o.birthDate ?? "").trim() || null;
   const gender = String(o.gender ?? "") || null;
   if (birthDate) {
@@ -110,7 +158,7 @@ export function validateSignup(raw: unknown, today = kstDate()): { ok: true; val
     if ((ageOn(birthDate, today) ?? 0) < MIN_SIGNUP_AGE) return { ok: false, field: "birthDate", message: REQUIRED_CONSENTS.over14 };
   }
   if (gender && !Object.hasOwn(GENDERS, gender)) return { ok: false, field: "gender", message: "성별을 다시 선택해 주세요." };
-  return { ok: true, value: { username, password, birthDate, gender: gender as Gender | null, agreeOptional } };
+  return { ok: true, value: { ...base, birthDate, gender: gender as Gender | null, agreeOptional } };
 }
 
 /** 회원 탈퇴: 현재 비밀번호로 한 번 더 확인한다. 누구의 계정인지는 세션에서만 정한다(요청 본문 X) */
@@ -138,4 +186,8 @@ export interface PublicUser {
   age: number | null;
   /** 요금제 (lib/auth/plan.ts). 화면 잠금 표시용 — 구독자 전용 자료는 서버가 다시 확인한다 */
   plan: Plan;
+  /** 관리자면 메뉴에 관리자 화면이 보인다 (권한은 서버가 다시 확인) */
+  role: Role;
+  /** 가입 때 입력한 이름 (기존 테스터 계정은 없음) */
+  fullName: string | null;
 }

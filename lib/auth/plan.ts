@@ -34,7 +34,12 @@ export function isSubscriber(user: { plan: Plan } | null | undefined): boolean {
  */
 export const FLIGHTS_SUBSCRIBERS_ONLY = false;
 
-/** 화면용: 이 사용자에게 비행기 레이어를 열어 줄지 (최종 판단은 서버) */
-export function canSeeFlights(user: { plan: Plan } | null | undefined, subscribersOnly = FLIGHTS_SUBSCRIBERS_ONLY): boolean {
-  return !subscribersOnly || isSubscriber(user);
+/**
+ * 화면용: 이 사용자에게 비행기 레이어를 열어 줄지 (최종 판단은 서버).
+ * live에서는 회원 전용(2026-11-18 회원제 — `user`는 승인된 회원일 때만 있음), 스위치를 켜면 구독자 회원만.
+ * 시연 모드(로그인 없음)는 스위치가 꺼져 있으면 누구나.
+ */
+export function canSeeFlights(user: { plan: Plan } | null | undefined, mode: "demo" | "live", subscribersOnly = FLIGHTS_SUBSCRIBERS_ONLY): boolean {
+  if (mode === "demo") return !subscribersOnly;
+  return !!user && (!subscribersOnly || isSubscriber(user));
 }

@@ -50,10 +50,13 @@ export function LayerPanel({
   onClose,
   flightsAllowed,
   signedIn,
+  only,
 }: {
   on: LayerToggles;
   onToggle(id: LayerId, v: boolean): void;
   onClose(): void;
+  /** 이 레이어만 보인다 (비회원 둘러보기: 위성·지진만) */
+  only?: LayerId[];
   /** 비행기 레이어를 열어 줄지 (구독자 전용이 켜져 있고 구독자가 아니면 잠금 표시) */
   flightsAllowed: boolean;
   signedIn: boolean;
@@ -75,7 +78,7 @@ export function LayerPanel({
         </button>
       </div>
       <ul className="space-y-1">
-        {LAYERS.map((l) =>
+        {LAYERS.filter((l) => !only || only.includes(l.id)).map((l) =>
           l.subscriberOnly && !flightsAllowed ? (
             <li key={l.id}>
               <button

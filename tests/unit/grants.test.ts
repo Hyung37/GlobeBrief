@@ -24,31 +24,38 @@ function grantsMigration(): string {
 
 const tables = [...sql.matchAll(/create table (?:if not exists )?public\.(\w+)/g)].map((m) => m[1]);
 
-type Grant = { privs: string[]; tables: string[] | "all"; roles: string[] };
-const grants: Grant[] = [...sql.matchAll(/grant ([^;]+?) on (?!function)(all tables in schema public|[\w., ]+?) to ([\w, ]+);/g)].map((m) => ({
-  privs: m[1].replace(/\([^)]*\)/g, "").split(",").map((p) => p.trim()),
-  tables: m[2] === "all tables in schema public" ? "all" : m[2].split(",").map((t) => t.trim().replace(/^public\./, "")),
-  roles: m[3].split(",").map((r) => r.trim()),
-}));
-
-function privsOf(role: string, table: string): Set<string> {
-  const out = new Set<string>();
-  for (const g of grants) {
-    if (!g.roles.includes(role)) continue;
-    if (g.tables !== "all" && !g.tables.includes(table)) continue;
-    g.privs.forEach((p) => out.add(p));
-  }
-  return out;
+// 마이그레이션을 순서대로 적용한다: grant는 더하고 revoke는 뺀다(표 단위·칸 단위 모두 표 권한으로 본다).
+const ALL = ["select", "insert", "update", "delete"];
+const privMap = new Map<string, Set<string>>();
+const key = (role: string, table: string) => `${role}|${table}`;
+for (const m of sql.matchAll(/(grant|revoke) ([^;]+?) on (?!function)(all tables in schema public|[\w., ]+?) (to|from) ([\w, ]+);/g)) {
+  const list = m[2].replace(/\([^)]*\)/g, "").split(",").map((x) => x.trim());
+  const privs = list.includes("all") ? ALL : list;
+  const targets = m[3] === "all tables in schema public" ? tables : m[3].split(",").map((t) => t.trim().replace(/^public\./, ""));
+  for (const role of m[5].split(",").map((r) => r.trim()))
+    for (const t of targets) {
+      const set = privMap.get(key(role, t)) ?? new Set<string>();
+      for (const pv of privs) if (m[1] === "grant") set.add(pv); else set.delete(pv);
+      privMap.set(key(role, t), set);
+    }
 }
 
-const policies = [...sql.matchAll(/create policy \w+ on public\.(\w+) for (select|insert|update|delete) (?:to [\w, ]+ )?(using|with check) \((.*?)\);/g)].map((m) => ({
-  table: m[1],
-  cmd: m[2],
-  ownerOnly: m[4].includes("auth.uid()"),
-}));
+function privsOf(role: string, table: string): Set<string> {
+  return new Set(privMap.get(key(role, table)) ?? []);
+}
+
+// 정책도 순서대로: drop policy로 지운 정책은 빠진다
+type Policy = { name: string; table: string; cmd: string; ownerOnly: boolean; memberOnly: boolean };
+const policyMap = new Map<string, Policy>();
+for (const m of sql.matchAll(/drop policy (?:if exists )?(\w+) on public\.(\w+);|create policy (\w+) on public\.(\w+) for (select|insert|update|delete) (?:to [\w, ]+ )?(?:using|with check) \((.*?)\);/g)) {
+  if (m[1]) policyMap.delete(`${m[2]}.${m[1]}`);
+  else policyMap.set(`${m[4]}.${m[3]}`, { name: m[3], table: m[4], cmd: m[5], ownerOnly: m[6].includes("auth.uid()"), memberOnly: m[6].includes("is_member()") });
+}
+const policies = [...policyMap.values()];
 const selectPolicies = policies.filter((p) => p.cmd === "select");
-const publicRead = [...new Set(selectPolicies.filter((p) => !p.ownerOnly).map((p) => p.table))];
+const publicRead = [...new Set(selectPolicies.filter((p) => !p.ownerOnly && !p.memberOnly).map((p) => p.table))];
 const ownerRead = [...new Set(selectPolicies.filter((p) => p.ownerOnly).map((p) => p.table))];
+const memberRead = [...new Set(selectPolicies.filter((p) => p.memberOnly).map((p) => p.table))];
 const withPolicy = new Set(policies.map((p) => p.table));
 
 describe("table grants (Data API exposure)", () => {
@@ -117,29 +124,40 @@ describe("table grants (Data API exposure)", () => {
     expect(sql).not.toMatch(/grant update on public\.profiles/);
   });
 
-  it("article text (publisher feed excerpt) is not readable through the Data API — copyright", () => {
-    const file = readdirSync(dir).find((f) => f.endsWith("_hide_article_text.sql"));
-    expect(file, "hide-article-text migration").toBeTruthy();
-    const m = readFileSync(path.join(dir, file!), "utf8").replace(/--[^\n]*/g, "").replace(/\s+/g, " ").toLowerCase();
-    const revokeAt = m.indexOf("revoke select on public.articles from anon, authenticated;");
-    expect(revokeAt, "table-level select revoked").toBeGreaterThanOrEqual(0);
-    const g = /grant select \(([^)]*)\) on public\.articles to anon, authenticated;/.exec(m);
-    expect(g, "column-level grant").not.toBeNull();
-    expect(g!.index).toBeGreaterThan(revokeAt);
-    const cols = g![1].split(",").map((c) => c.trim());
-    expect(cols).not.toContain("text");
-    // 앱이 읽는 칸은 모두 열려 있어야 한다 (lib/repositories/supabase.ts ARTICLE_COLS)
+  it("news·analysis·market tables are members-only (approved accounts): anon nothing, authenticated select via is_member()", () => {
+    const expected = ["analysis_runs", "article_countries", "article_entities", "article_localizations", "article_matches", "articles", "market_bars", "predictions"];
+    expect([...memberRead].sort()).toEqual(expected);
+    for (const t of expected) {
+      expect(privsOf("anon", t).size, `anon ${t}`).toBe(0);
+      expect([...privsOf("authenticated", t)], `authenticated ${t}`).toEqual(["select"]);
+      expect(publicRead, t).not.toContain(t);
+    }
+    // 카탈로그(나라·대상·별칭·관계·종목 목록)는 기사 내용이 아니라 그대로 공개
+    for (const t of ["countries", "entities", "entity_aliases", "entity_relations", "instruments"]) expect(publicRead, t).toContain(t);
+  });
+
+  it("is_member() reads only the caller's own approval (security definer, no arguments), executable by authenticated only", () => {
+    expect(sql).toMatch(/create or replace function public\.is_member\(\) returns boolean language sql stable security definer set search_path = public as \$\$ select exists \( ?select 1 from public\.profiles where user_id = auth\.uid\(\) and status = 'approved' ?\); ?\$\$;/);
+    expect(sql).toMatch(/revoke all on function public\.is_member\(\) from public, anon;/);
+    expect(sql).toMatch(/grant execute on function public\.is_member\(\) to authenticated;/);
+  });
+
+  it("new accounts start pending; existing (tester) accounts are kept approved; nobody approves themselves", () => {
+    expect(sql).toMatch(/add column status text not null default 'pending' check \(status in \('pending', ?'approved'\)\)/);
+    expect(sql).toMatch(/add column role text not null default 'member' check \(role in \('member', ?'admin'\)\)/);
+    expect(sql).toMatch(/update public\.profiles set status = 'approved';/);
+    const colGrants = [...sql.matchAll(/grant update \(([^)]*)\) on public\.profiles to [\w, ]+;/g)].map((m) => m[1]);
+    for (const cols of colGrants) for (const c of ["status", "role", "school_email", "full_name", "student_id"]) expect(cols, cols).not.toContain(c);
+    // 가입 트리거는 학교 이메일·이름·학번만 옮기고 상태·역할은 기본값(대기·일반)에 맡긴다
+    const trig = sql.slice(sql.lastIndexOf("create or replace function public.handle_new_user()"));
+    expect(trig.slice(0, trig.indexOf("$$;"))).not.toMatch(/status|role|plan/);
+  });
+
+  it("article text: still hidden from the public (anon), readable by members for the article page", () => {
+    expect(privsOf("anon", "articles").size).toBe(0);
+    expect(privsOf("authenticated", "articles").has("select")).toBe(true);
     const repo = readFileSync(path.resolve(import.meta.dirname, "../../lib/repositories/supabase.ts"), "utf8");
-    // 관계 묶음(article_countries(...) 등)은 다른 표라 빼고 articles 칸만
-    let colsExpr = /const ARTICLE_COLS =\s*"([^"]*)"/.exec(repo)![1];
-    while (/\w+\([^()]*\)/.test(colsExpr)) colsExpr = colsExpr.replace(/\w+\([^()]*\)/g, "");
-    const used = colsExpr.split(",").map((c) => c.trim()).filter(Boolean);
-    expect(used).toContain("title");
-    for (const c of used) expect(cols, c).toContain(c);
-    expect(repo).not.toMatch(/ARTICLE_COLS\},text/);
-    // 이 마이그레이션 뒤에 표 전체 select를 다시 주지 않는다
-    const later = readdirSync(dir).filter((f) => f.endsWith(".sql") && f > file!).map((f) => readFileSync(path.join(dir, f), "utf8").toLowerCase());
-    for (const s of later) expect(s).not.toMatch(/grant select on[^;]*public\.articles[^;]*to[^;]*anon/);
+    expect(repo).toMatch(/ARTICLE_COLS\},text/);
   });
 
   it("authenticated writes only where an RLS policy allows that command", () => {

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useApi } from "@/lib/client/hooks";
 import { useAccount } from "@/lib/client/account";
 import { canSeeFlights } from "@/lib/auth/plan";
+import { PUBLIC_DATA_MODE } from "@/lib/public-config";
 import { COUNTRY_BY_CODE } from "@/lib/countries";
 import { nextSelection } from "@/lib/globe/select";
 import type { Quote } from "@/lib/quotes/types";
@@ -134,8 +135,8 @@ export function HomeDashboard() {
     if (autoRotateOn) play(); // 들어가자마자 회전
   };
   // 재미 레이어(위성·지진·비행기)는 둘러보기에서만 보이고, 둘러보기 중일 때만 자료를 받는다.
-  // 비행기: 구독자 전용 스위치(lib/auth/plan.ts — 지금은 임시 해제, 누구나)를 따른다. 켜져 있으면 서버가 세션으로 다시 확인한다
-  const flightsAllowed = canSeeFlights(me.user);
+  // 비행기: live는 회원 전용(+ 구독자 전용 스위치, lib/auth/plan.ts). 서버가 세션으로 다시 확인한다
+  const flightsAllowed = canSeeFlights(me.user, PUBLIC_DATA_MODE);
   const layers = useGlobeLayers(explore, flightsAllowed);
   const flightsData = layers.flights.data;
   const flightLayer = useMemo(

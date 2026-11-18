@@ -5,7 +5,8 @@ import { PAGE_DEFAULT, PAGE_MAX } from "../contracts/domain";
 import { demoRepository } from "../repositories/demo";
 import { supabasePersonalRepository, supabasePublicRepository } from "../repositories/supabase";
 import type { PersonalRepository, PublicRepository } from "../repositories/types";
-import { createSupabaseServerClient, getSessionUserId } from "../supabase/server";
+import { createSupabaseServerClient } from "../supabase/server";
+import { requireMember } from "../auth/server";
 
 export class ApiError extends Error {
   constructor(
@@ -29,7 +30,7 @@ function currentMode(): DataMode {
 export function ok<T>(
   data: T,
   meta: { next_cursor?: string | null; last_ingested_at?: string | null } = {},
-  init: { status?: number; personal?: boolean } = {},
+  init: { status?: number; personal?: boolean; shared?: boolean } = {},
 ) {
   const res = NextResponse.json(
     {
@@ -43,8 +44,10 @@ export function ok<T>(
     },
     { status: init.status ?? 200 },
   );
-  // Personal responses must never be shared; public ones are short-lived and vary by query string.
-  res.headers.set("Cache-Control", init.personal ? "private, no-store" : "public, max-age=30, stale-while-revalidate=60");
+  // 개인 응답은 저장하지 않는다. live의 나머지는 회원 전용이라(2026-11-18 회원제) 공용 캐시(CDN)에 남지 않게 private —
+  // 회원이 받은 응답이 비회원에게 나가면 안 된다. 누구나 보는 자료(지진·위성, shared)와 시연 모드만 공용 캐시를 허용한다.
+  const shared = init.shared || currentMode() === "demo";
+  res.headers.set("Cache-Control", init.personal ? "private, no-store" : shared ? "public, max-age=30, stale-while-revalidate=60" : "private, max-age=30");
   return res;
 }
 
@@ -75,9 +78,11 @@ export function handler<A extends unknown[]>(fn: (...args: A) => Promise<Respons
   };
 }
 
+/** Live: 뉴스·기사·시장 자료는 승인된 회원만 (2026-11-18 회원제 — DB의 RLS도 같은 경계). Demo: 잠그지 않음 */
 export async function publicRepo(): Promise<PublicRepository> {
   const cfg = getServerConfig();
   if (cfg.mode === "demo") return demoRepository;
+  await requireMember();
   return supabasePublicRepository(await createSupabaseServerClient());
 }
 
@@ -90,9 +95,9 @@ export async function personalRepo(): Promise<PersonalRepository> {
   if (cfg.mode === "demo") {
     throw new ApiError(409, "DEMO_MODE", "시연 모드에서는 개인 데이터가 브라우저에만 저장됩니다.");
   }
-  const userId = await getSessionUserId();
-  if (!userId) throw new ApiError(401, "UNAUTHENTICATED", "로그인이 필요합니다.");
-  return supabasePersonalRepository(await createSupabaseServerClient(), userId);
+  // 승인된 회원만 (승인 대기 세션은 401·403) — 사용자 ID는 세션에서만
+  const acc = await requireMember();
+  return supabasePersonalRepository(await createSupabaseServerClient(), acc!.id);
 }
 
 export function pageLimit(v: string | null): number {

@@ -1,9 +1,12 @@
 import { ApiError, handler, jsonBody, ok, personalRepo } from "@/lib/api/http";
-import { assertSameOriginJson, requireLiveMode, sessionUser } from "@/lib/auth/server";
+import { accountOf, assertSameOriginJson, requireLiveMode, sessionUser } from "@/lib/auth/server";
 import { loginEmail, validateLogin } from "@/lib/auth/rules";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-/** 로그인 { username, password }. 틀린 경우 아이디·비밀번호 중 무엇이 틀렸는지 알려주지 않는다 */
+/**
+ * 로그인 { username, password }. 틀린 경우 아이디·비밀번호 중 무엇이 틀렸는지 알려주지 않는다.
+ * 비밀번호가 맞아도 관리자 승인 전이면 세션을 지우고 403 PENDING_APPROVAL (2026-11-18 회원제).
+ */
 export const POST = handler(async (req: Request) => {
   requireLiveMode();
   assertSameOriginJson(req);
@@ -15,6 +18,11 @@ export const POST = handler(async (req: Request) => {
   if (error) {
     if (error.status === 429) throw new ApiError(429, "TOO_MANY_ATTEMPTS", "시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.", true);
     throw wrong;
+  }
+  const acc = await accountOf(sb);
+  if (acc?.status !== "approved") {
+    await sb.auth.signOut({ scope: "local" });
+    throw new ApiError(403, "PENDING_APPROVAL", "관리자 승인 대기 중입니다. 승인되면 로그인할 수 있습니다.");
   }
   return ok({ user: await sessionUser(), watchlist: await (await personalRepo()).listWatchlist() }, {}, { personal: true });
 });

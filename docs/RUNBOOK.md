@@ -34,6 +34,21 @@ Secrets: `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALPHA_VANTAGE
 3. 이후 15분 schedule에 맡긴다 (GitHub 예약은 지연될 수 있음 — 정시 보장 아님).
 4. `Market refresh` 수동 실행 → `market_bars` 확인 (4종목: KOSPI·KOSDAQ는 KRX, SPY·QQQ는 Alpha Vantage. 첫 실행은 KRX 약 150일치 백필). 예약: 08:20 KST 월–금.
 
+## 5-1. 회원 승인 (2026-11-18 회원제)
+
+가입 신청 → 관리자 승인 → 로그인. 비회원은 첫 화면의 둘러보기(지구본·위성·지진·나라 이름)만 쓴다. 규칙 `lib/auth/member.ts`, DB `supabase/migrations/20261118140000_member_approval.sql`.
+
+1. **SQL 적용 (웹 배포 전에)**: Supabase SQL Editor에서 `20261118140000_member_approval.sql` 실행. 기존 계정(테스터)은 승인 상태로 남는다. 새 웹은 상태 칸을 못 읽으면 모두 승인 대기로 보므로, SQL을 먼저 실행해야 기존 계정이 막히지 않는다.
+2. **환경 변수**: 배포 환경에 `NEXT_PUBLIC_SCHOOL_EMAIL_DOMAINS`(학교 메일 도메인). 비어 있으면 가입 신청을 받지 않는다.
+3. **관리자 지정 (한 번만, SQL)**: 관리자로 쓸 계정(가입 후 승인됐거나 기존 테스터 계정)을 지정한다. 비밀번호는 SQL·문서·대화에 쓰지 않는다.
+   ```sql
+   update public.profiles set role = 'admin', status = 'approved' where username = '<관리자 아이디>';
+   ```
+   해제: `update public.profiles set role = 'member' where username = '<아이디>';`
+4. **승인·거절·탈퇴 처리**: 관리자 계정으로 로그인 → 오른쪽 위 계정 메뉴 → "관리자 · 가입 승인"(`/admin`). 이름·학번을 수강생 명단과 대조해 승인. 거절·탈퇴 처리는 계정과 개인 기록을 즉시 삭제(되돌릴 수 없음). 관리자는 자기 자신·다른 관리자를 지울 수 없다.
+5. **Supabase Auth 설정**: Authentication → Sign In / Providers에서 **"Allow new users to sign up"을 끈다**. 가입은 서버(`/api/auth/signup`, service role)만 하므로 꺼도 가입 신청은 된다. 켜 두면 공개 키로 Auth API에 직접 가입할 수 있다(승인 대기라 자료는 못 보지만 계정이 쌓인다).
+6. **대기 목록을 SQL로 볼 때**: `select username, full_name, student_id, school_email, created_at from public.profiles where status = 'pending' order by created_at;`
+
 ## 6. 장애 대응
 | 증상 | 확인 | 조치 |
 | --- | --- | --- |

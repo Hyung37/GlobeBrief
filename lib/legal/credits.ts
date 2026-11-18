@@ -20,7 +20,7 @@ export const DATA_CREDITS: DataGroup[] = [
       {
         name: "연합뉴스 · 한국경제 · 매일경제 · Yonhap News(영문) · The Korea Herald · BBC News · CNBC (RSS)",
         url: "https://www.yna.co.kr",
-        use: "기사 제목·원문 링크·발행 시각. 피드 요약문은 AI 분석에만 쓰고 화면에 싣지 않습니다.",
+        use: "기사 제목·원문 링크·발행 시각·피드 요약문(승인된 회원에게만 표시, 번역하지 않음)",
         terms: "기사의 저작권은 각 언론사에 있습니다. 기사 전문은 원문 링크로 언론사 사이트에서 읽을 수 있습니다.",
       },
       {

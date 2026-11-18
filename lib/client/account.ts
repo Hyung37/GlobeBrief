@@ -51,9 +51,9 @@ export async function login(username: string, password: string) {
   apply(data);
 }
 
+/** 가입 신청: 계정은 관리자 승인 대기로 만들어지고 로그인되지 않는다 (승인 후 로그인) */
 export async function signup(input: SignupRequest) {
-  const { data } = await apiFetch<Me>("/api/auth/signup", { method: "POST", body: JSON.stringify(input) });
-  apply(data);
+  await apiFetch<{ pending: true }>("/api/auth/signup", { method: "POST", body: JSON.stringify(input) });
 }
 
 export async function logout() {

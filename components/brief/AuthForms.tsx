@@ -1,11 +1,30 @@
 "use client";
-// 로그인 · 회원가입 화면 (Supabase Auth. 아이디·비밀번호 + 필수 동의, 생년월일·성별은 선택 동의 시에만). 시연 모드에는 로그인이 없다.
+// 로그인 · 회원가입 화면 (Supabase Auth). 가입: 아이디·비밀번호·학교 이메일·이름·학번 + 필수 동의 → 관리자 승인 후 로그인.
+// 생년월일·성별은 선택 동의 시에만. 시연 모드에는 로그인이 없다.
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { login, signup, toast, useAccount } from "@/lib/client/account";
 import { ApiClientError } from "@/lib/client/api";
-import { ageOn, checkBirthDate, checkPassword, checkUsername, GENDERS, kstDate, MIN_SIGNUP_AGE, PASSWORD_HINT, REQUIRED_CONSENTS, USERNAME_HINT, type Gender } from "@/lib/auth/rules";
+import {
+  ageOn,
+  checkBirthDate,
+  checkFullName,
+  checkPassword,
+  checkSchoolEmail,
+  checkStudentId,
+  checkUsername,
+  GENDERS,
+  kstDate,
+  MIN_SIGNUP_AGE,
+  NAME_HINT,
+  parseSchoolDomains,
+  PASSWORD_HINT,
+  REQUIRED_CONSENTS,
+  STUDENT_ID_HINT,
+  USERNAME_HINT,
+  type Gender,
+} from "@/lib/auth/rules";
 import { PUBLIC_DATA_MODE } from "@/lib/public-config";
 
 /** 로그인 후 돌아갈 곳. 이 사이트 안의 경로만 허용 (외부 주소로 보내는 공격 방지) */
@@ -49,6 +68,9 @@ function Shell({ title, sub, children }: { title: string; sub: string; children:
     </section>
   );
 }
+
+/** 가입을 받는 학교 이메일 도메인 (NEXT_PUBLIC_SCHOOL_EMAIL_DOMAINS — 서버도 같은 값으로 다시 확인) */
+const SCHOOL_DOMAINS = parseSchoolDomains(process.env.NEXT_PUBLIC_SCHOOL_EMAIL_DOMAINS);
 
 /** 시연 모드: Supabase가 연결되지 않아 계정을 만들 수 없다. 양식은 보여주되 제출은 막는다 */
 const DEMO = PUBLIC_DATA_MODE === "demo";
@@ -97,7 +119,7 @@ export function LoginForm() {
   };
 
   return (
-    <Shell title="로그인" sub="관심 국가·관심 종목과 뉴스 알림 대상을 계정에 저장합니다.">
+    <Shell title="로그인" sub="관리자 승인을 받은 회원만 로그인할 수 있습니다.">
       {DEMO && <DemoNotice />}
       <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
         <Field label="아이디" id="login-username">
@@ -150,9 +172,9 @@ function ConsentRow({ id, checked, onChange, required, label, href, error, child
 
 export function SignupForm() {
   const acc = useAccount();
-  const router = useRouter();
   const next = useNext();
-  const [f, setF] = useState({ username: "", password: "", confirm: "", birthDate: "", gender: "" as Gender | "" });
+  const [f, setF] = useState({ username: "", password: "", confirm: "", schoolEmail: "", fullName: "", studentId: "", birthDate: "", gender: "" as Gender | "" });
+  const [done, setDone] = useState(false);
   const [c, setC] = useState<Record<Consent, boolean>>({ agreeTerms: false, agreePrivacy: false, over14: false, agreeOptional: false });
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [serverError, setServerError] = useState<string | null>(null);
@@ -168,6 +190,9 @@ export function SignupForm() {
       username: checkUsername(f.username.trim().toLowerCase()),
       password: checkPassword(f.password, f.username.trim()),
       confirm: f.confirm !== f.password ? "비밀번호가 서로 다릅니다." : null,
+      schoolEmail: SCHOOL_DOMAINS.length ? checkSchoolEmail(f.schoolEmail.trim().toLowerCase(), SCHOOL_DOMAINS) : "아직 가입을 받지 않습니다 (학교 이메일 설정 전).",
+      fullName: checkFullName(f.fullName.trim()),
+      studentId: checkStudentId(f.studentId.trim()),
       agreeTerms: c.agreeTerms ? null : REQUIRED_CONSENTS.agreeTerms,
       agreePrivacy: c.agreePrivacy ? null : REQUIRED_CONSENTS.agreePrivacy,
       over14: c.over14 ? null : REQUIRED_CONSENTS.over14,
@@ -181,6 +206,17 @@ export function SignupForm() {
   const consent = (k: Consent) => (v: boolean) => setC((p) => ({ ...p, [k]: v }));
   const all = Object.values(c).every(Boolean);
 
+  if (done)
+    return (
+      <Shell title="가입 신청 완료" sub="관리자가 이름·학번을 확인해 승인하면 로그인할 수 있습니다.">
+        <p className="mt-4 rounded-xl bg-accent-soft px-4 py-3 text-sm text-ink-2">
+          승인 전에는 로그인되지 않습니다. 그동안 첫 화면의 <b>둘러보기</b>로 지구본·위성·지진을 볼 수 있습니다.
+        </p>
+        <Link href="/" className="mt-6 block rounded-xl bg-accent py-3 text-center text-sm font-bold text-white">
+          첫 화면으로
+        </Link>
+      </Shell>
+    );
   if (acc.user && !busy) return <AlreadyIn />;
 
   const submit = async (e: FormEvent) => {
@@ -193,6 +229,9 @@ export function SignupForm() {
       await signup({
         username: f.username.trim().toLowerCase(),
         password: f.password,
+        schoolEmail: f.schoolEmail.trim().toLowerCase(),
+        fullName: f.fullName.trim(),
+        studentId: f.studentId.trim(),
         agreeTerms: c.agreeTerms,
         agreePrivacy: c.agreePrivacy,
         over14: c.over14,
@@ -200,16 +239,15 @@ export function SignupForm() {
         // 선택 동의를 하지 않았으면 생년월일·성별을 보내지 않는다
         ...(c.agreeOptional && { birthDate: f.birthDate, gender: f.gender }),
       });
-      toast(`가입을 환영합니다, ${f.username.trim().toLowerCase()}님`);
-      router.replace(next);
+      setDone(true);
     } catch (err) {
       setServerError(err instanceof ApiClientError ? err.message : "가입하지 못했습니다.");
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   return (
-    <Shell title="회원가입" sub="아이디와 비밀번호만 있으면 됩니다. 생년월일·성별은 선택입니다.">
+    <Shell title="회원가입" sub="수업 관계자만 가입할 수 있습니다. 관리자가 이름·학번을 확인해 승인하면 로그인할 수 있습니다.">
       {DEMO && <DemoNotice />}
       <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
         <Field label="아이디" id="su-username" hint={USERNAME_HINT} error={show("username")}>
@@ -233,6 +271,17 @@ export function SignupForm() {
         <Field label="비밀번호 확인" id="su-confirm" error={show("confirm")}>
           <input id="su-confirm" className={input} type="password" autoComplete="new-password" maxLength={64} value={f.confirm} onChange={set("confirm")} onBlur={blur("confirm")} aria-invalid={!!show("confirm")} aria-describedby="su-confirm-msg" />
         </Field>
+        <Field label="학교 이메일" id="su-email" hint={SCHOOL_DOMAINS.length ? `${SCHOOL_DOMAINS.map((d) => `@${d}`).join(", ")} 주소만` : undefined} error={show("schoolEmail")}>
+          <input id="su-email" className={input} type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} maxLength={100} value={f.schoolEmail} onChange={set("schoolEmail")} onBlur={blur("schoolEmail")} aria-invalid={!!show("schoolEmail")} aria-describedby="su-email-msg" />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="이름" id="su-name" hint={NAME_HINT} error={show("fullName")}>
+            <input id="su-name" className={input} autoComplete="name" maxLength={30} value={f.fullName} onChange={set("fullName")} onBlur={blur("fullName")} aria-invalid={!!show("fullName")} aria-describedby="su-name-msg" />
+          </Field>
+          <Field label="학번" id="su-sid" hint={STUDENT_ID_HINT} error={show("studentId")}>
+            <input id="su-sid" className={input} inputMode="numeric" maxLength={12} value={f.studentId} onChange={set("studentId")} onBlur={blur("studentId")} aria-invalid={!!show("studentId")} aria-describedby="su-sid-msg" />
+          </Field>
+        </div>
 
         <fieldset className="space-y-3 rounded-2xl bg-soft p-4 ring-1 ring-line">
           <legend className="sr-only">약관 동의</legend>
@@ -247,7 +296,7 @@ export function SignupForm() {
           </label>
           <ConsentRow id="agreeTerms" required checked={c.agreeTerms} onChange={consent("agreeTerms")} label="이용약관 동의" href="/terms" error={show("agreeTerms")} />
           <ConsentRow id="agreePrivacy" required checked={c.agreePrivacy} onChange={consent("agreePrivacy")} label="개인정보 수집·이용 동의" href="/privacy" error={show("agreePrivacy")}>
-            항목: 아이디, 비밀번호(암호화 보관) · 목적: 회원 식별·로그인, 관심 설정 저장 · 보유: 탈퇴 시 즉시 삭제. 동의하지 않으면 가입할 수 없습니다.
+            항목: 아이디, 비밀번호(암호화 보관), 학교 이메일, 이름, 학번 · 목적: 회원 식별·로그인, 수업 관계자 확인(가입 승인), 관심 설정 저장 · 보유: 탈퇴·가입 거절 시 즉시 삭제. 동의하지 않으면 가입할 수 없습니다.
           </ConsentRow>
           <ConsentRow id="over14" required checked={c.over14} onChange={consent("over14")} label={`만 ${MIN_SIGNUP_AGE}세 이상입니다`} error={show("over14")} />
           <ConsentRow id="agreeOptional" required={false} checked={c.agreeOptional} onChange={consent("agreeOptional")} label="생년월일·성별 수집·이용 동의" href="/privacy">

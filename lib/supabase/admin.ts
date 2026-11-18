@@ -4,6 +4,7 @@ import { ConfigError } from "../config";
 
 /**
  * Service-role client for server routes that must act outside RLS (only: creating accounts in /api/auth/signup,
+ * admin approval/removal in /api/admin/users — after requireAdmin(),
  * deleting the signed-in user in /api/auth/delete-account).
  * Never import from client code; the key stays on the server (AGENTS.md 원칙 3).
  */

@@ -34,21 +34,26 @@ describe("subscriberAccess (구독자 전용 자료 — 비행기)", () => {
   });
 });
 
-describe("canSeeFlights (비행기 레이어 열기 — 구독자 전용 스위치)", () => {
-  it("구독자 전용이면 로그인한 구독자만", () => {
-    expect(canSeeFlights({ plan: "subscriber" }, true)).toBe(true);
-    expect(canSeeFlights({ plan: "free" }, true)).toBe(false);
-    expect(canSeeFlights(null, true)).toBe(false);
+describe("canSeeFlights (비행기 레이어 열기 — 회원 전용 + 구독자 전용 스위치)", () => {
+  it("live: 비회원(로그인 전)은 못 본다 — 회원만 (2026-11-18 회원제)", () => {
+    expect(canSeeFlights(null, "live", false)).toBe(false);
+    expect(canSeeFlights({ plan: "free" }, "live", false)).toBe(true);
   });
 
-  it("스위치를 끄면 로그인 안 한 사람도 본다", () => {
-    expect(canSeeFlights(null, false)).toBe(true);
-    expect(canSeeFlights({ plan: "free" }, false)).toBe(true);
+  it("live + 구독자 전용 스위치를 켜면 구독자 회원만", () => {
+    expect(canSeeFlights({ plan: "subscriber" }, "live", true)).toBe(true);
+    expect(canSeeFlights({ plan: "free" }, "live", true)).toBe(false);
+    expect(canSeeFlights(null, "live", true)).toBe(false);
   });
 
-  it("지금은 임시 해제 상태 (2026-11-18 사용자 요청) — 되돌릴 때 이 테스트도 바꾼다", () => {
+  it("시연 모드(로그인 없음)는 스위치가 꺼져 있으면 누구나", () => {
+    expect(canSeeFlights(null, "demo", false)).toBe(true);
+    expect(canSeeFlights(null, "demo", true)).toBe(false);
+  });
+
+  it("구독자 전용 스위치는 지금 꺼짐 (2026-11-18) — 되돌릴 때 이 테스트도 바꾼다", () => {
     expect(FLIGHTS_SUBSCRIBERS_ONLY).toBe(false);
-    expect(canSeeFlights(null)).toBe(true);
+    expect(canSeeFlights({ plan: "free" }, "live")).toBe(true);
   });
 });
 

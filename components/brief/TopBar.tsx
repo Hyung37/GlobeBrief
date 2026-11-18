@@ -129,7 +129,10 @@ function AccountMenu() {
       {open && (
         <div className="absolute right-0 top-12 z-50 w-60 rounded-2xl border border-line bg-white p-2 shadow-panel">
           <div className="px-3 py-2">
-            <p className="truncate font-extrabold">{u.username}</p>
+            <p className="truncate font-extrabold">
+              {u.username}
+              {u.fullName && <span className="ml-1.5 text-xs font-semibold text-muted">{u.fullName}</span>}
+            </p>
             <Meta className="text-xs text-muted" items={[u.birthDate, u.age != null && `만 ${u.age}세`, u.gender && GENDERS[u.gender]]} />
           </div>
           <Link href="/interests" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-semibold hover:bg-soft">
@@ -141,6 +144,11 @@ function AccountMenu() {
           <Link href="/settings" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-semibold hover:bg-soft">
             설정
           </Link>
+          {u.role === "admin" && (
+            <Link href="/admin" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-semibold text-accent-2 hover:bg-soft">
+              관리자 · 가입 승인
+            </Link>
+          )}
           <button
             onClick={async () => {
               setOpen(false);
@@ -163,6 +171,9 @@ export function TopBar() {
   const router = useRouter();
   const notice = useToast();
   const { unread, lang, mode } = useApp();
+  const acc = useAccount();
+  // live 비회원(로그인 전·승인 대기): 메뉴·검색·알림·언어를 숨기고 로그인·회원가입만 (회원 전용 화면으로 가는 길을 열지 않는다)
+  const guest = mode === "live" && acc.status !== "user";
   const active = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   // 검색은 이동만 한다 — 관심 등록은 검색 결과·상세 화면의 ☆로
@@ -186,6 +197,7 @@ export function TopBar() {
             세상을 한눈에, 더 가까이
             <span className="block text-[11px] text-muted">Explore the world. Understand the news.</span>
           </p>
+          {!guest && (
           <nav aria-label="주요 메뉴" className="hidden h-full items-stretch gap-1 md:flex">
             {NAV.map((n) => (
               <Link
@@ -200,8 +212,11 @@ export function TopBar() {
               </Link>
             ))}
           </nav>
-          <div className="hidden min-w-0 flex-1 md:block lg:max-w-xl">{search}</div>
+          )}
+          {!guest && <div className="hidden min-w-0 flex-1 md:block lg:max-w-xl">{search}</div>}
           <div className="ml-auto flex items-center gap-1">
+            {!guest && (
+            <>
             <Link href="/notifications" className="relative grid h-10 w-10 place-items-center rounded-full text-ink-2 hover:bg-soft" aria-label={unread ? `알림 (안 읽음 ${unread}개)` : "알림"}>
               <Icon d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16ZM10 20a2 2 0 0 0 4 0" />
               {unread > 0 && (
@@ -214,14 +229,17 @@ export function TopBar() {
               <Flag code={lang === "en" ? "US" : "KR"} className="h-4 w-6" />
               {lang === "en" ? "English" : "한국어"}
             </Link>
+            </>
+            )}
             {mode === "demo" && <DemoBadge />}
             <AccountMenu />
           </div>
         </div>
-        <div className="px-4 pb-3 md:hidden">{search}</div>
+        {!guest && <div className="px-4 pb-3 md:hidden">{search}</div>}
       </header>
 
-      {/* 모바일 아래 탭 (시안) */}
+      {/* 모바일 아래 탭 (시안) — 비회원에게는 없음 */}
+      {!guest && (
       <nav aria-label="주요 메뉴" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {NAV.map((n) => (
           <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${active(n.href) ? "text-accent" : "text-muted"}`}>
@@ -230,6 +248,7 @@ export function TopBar() {
           </Link>
         ))}
       </nav>
+      )}
 
       {notice && (
         <div role="status" className="fixed bottom-24 left-1/2 z-50 max-w-[92vw] -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-center text-sm font-semibold text-white shadow-panel md:bottom-8">

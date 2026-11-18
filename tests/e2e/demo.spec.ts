@@ -160,6 +160,9 @@ test.describe("design 2026-11-11 (globe-test)", () => {
     await page.getByLabel("아이디").fill("ab");
     await page.getByLabel("아이디").blur();
     await expect(page.getByText(/아이디는 영문 소문자로 시작하는/)).toBeVisible();
+    // 회원제: 학교 이메일·이름·학번(관리자 승인용)
+    for (const l of ["학교 이메일", "이름", "학번"]) await expect(page.getByLabel(l, { exact: true })).toBeVisible();
+    await expect(page.getByText(/관리자가 이름·학번을 확인해 승인하면 로그인/)).toBeVisible();
     for (const t of ["(필수) 이용약관 동의", "(필수) 개인정보 수집·이용 동의", "(필수) 만 14세 이상입니다"]) await expect(page.getByLabel(t)).not.toBeChecked();
     await expect(page.getByLabel("생년월일", { exact: true })).toHaveCount(0); // 선택 동의 전에는 묻지 않는다
     await page.getByLabel("(선택) 생년월일·성별 수집·이용 동의").check();
@@ -193,6 +196,12 @@ test.describe("design 2026-11-11 (globe-test)", () => {
     await page.getByRole("navigation", { name: "약관·정책" }).getByRole("link", { name: "자료 출처·오픈소스" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "자료 출처·오픈소스" })).toBeVisible();
     for (const t of ["The OpenSky Network", "USGS Earthquake Hazards Program", "three"]) await expect(page.getByRole("link", { name: t, exact: true })).toBeVisible();
+    // 관리자 화면·API: 시연 모드에는 관리자 기능이 없다 (live는 세션의 관리자 역할로만)
+    await page.goto("/admin");
+    await expect(page.getByText("관리자만 쓸 수 있는 화면입니다")).toBeVisible();
+    const adm = await request.get("/api/admin/users");
+    expect(adm.status()).toBe(409);
+    expect((await adm.json()).error.code).toBe("DEMO_MODE");
     const del = await request.post("/api/auth/delete-account", { data: { password: "x" } });
     expect(del.status()).toBe(409);
     expect((await del.json()).error.code).toBe("DEMO_MODE");

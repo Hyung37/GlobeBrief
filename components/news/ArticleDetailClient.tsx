@@ -103,13 +103,16 @@ export function ArticleDetailClient({ id, initialView }: { id: string; initialVi
         </section>
       )}
 
-      {/* 본문·본문 번역은 싣지 않는다 (언론사 저작물 — lib/news/display.ts, AI는 제목만 번역: prompts/article_v2.md). 제목 번역은 위 제목에 */}
-      <section aria-labelledby="body" className="rounded-xl bg-soft p-5 text-sm ring-1 ring-line">
-        <h2 id="body" className="font-bold">기사 본문</h2>
-        <p className="mt-1 text-muted">
-          기사 본문은 언론사의 저작물이라 이 서비스에 싣거나 번역하지 않습니다.{" "}
+      {/* 본문: 언론사가 피드로 준 요약문 — 승인된 회원(수업 관계자)에게만 (lib/news/display.ts). 본문 번역은 하지 않는다(제목만) */}
+      <section aria-labelledby="body" className="rounded-xl bg-soft p-5 ring-1 ring-line">
+        <h2 id="body" className="text-sm font-bold">
+          기사 내용 <span className="text-xs font-normal text-muted">(언론사 제공 요약 · 원문 언어)</span>
+        </h2>
+        {a.text ? <p className="mt-2 whitespace-pre-wrap leading-relaxed">{a.text}</p> : <p className="mt-2 text-sm text-muted">언론사가 제목만 제공했습니다.</p>}
+        <p className="mt-3 text-xs text-muted">
+          저작권은 {a.source}에 있습니다. 전문은{" "}
           <a href={a.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent underline">
-            {a.source}에서 원문 읽기 ↗
+            원문 읽기 ↗
           </a>
         </p>
       </section>

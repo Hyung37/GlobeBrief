@@ -20,7 +20,7 @@ import { decodeCursor, encodeCursor } from "./cursor";
 import type { HistoryRange, PersonalRepository, PublicRepository } from "./types";
 import { toggleWatch, type Watchlist, type WatchKind } from "../watchlist";
 import { analysisView } from "./views";
-import { publicCard, publicDetail } from "../news/display";
+import { memberDetail } from "../news/display";
 
 /**
  * Live implementation over Supabase. Untested against a real project until T03/T04 smoke
@@ -48,6 +48,7 @@ interface ArticleRow {
   first_seen_at: string;
   analysis_basis: ArticleCard["analysis_basis"];
   analysis_status: ArticleCard["analysis_status"];
+  text?: string | null;
   image_url: string | null;
   latest_analysis_id: string | null;
   article_countries?: { country_code: string; role: ArticleCard["countries"][number]["role"]; source?: string }[];
@@ -85,7 +86,6 @@ function toEntity(r: EntityRow): Entity {
   };
 }
 
-/** 공개 범위는 lib/news/display.ts (언론사 이미지·본문은 내보내지 않는다) */
 function toCard(r: ArticleRow, links: ArticleCard["links"] = []): ArticleCard {
   const translated: ArticleCard["translated_title"] = {};
   const summary: ArticleCard["summary"] = {};
@@ -95,7 +95,7 @@ function toCard(r: ArticleRow, links: ArticleCard["links"] = []): ArticleCard {
     const first = l.summary_json?.key_points?.[0];
     if (first) summary[l.language] = first;
   }
-  return publicCard({
+  return {
     id: r.id,
     url: r.canonical_url,
     source: r.source,
@@ -113,7 +113,7 @@ function toCard(r: ArticleRow, links: ArticleCard["links"] = []): ArticleCard {
     analysis_status: r.analysis_status,
     countries: (r.article_countries ?? []).map((c) => ({ code: c.country_code, role: c.role, provisional: c.source === "source_query" })),
     is_synthetic: false,
-  });
+  };
 }
 
 function toInstrument(r: InstrumentRow, latest: Instrument["latest"]): Instrument {
@@ -222,8 +222,8 @@ export function supabasePublicRepository(sb: SupabaseClient): PublicRepository {
 
     async getArticle(id) {
       const row = must<ArticleRow | null>(
-        // 본문(피드 요약문)은 읽지 않는다 — 공개 역할에는 그 칸 권한이 없다 (20261118120000_hide_article_text.sql)
-        await sb.from("articles").select(ARTICLE_COLS).eq("id", id).maybeSingle(),
+        // 본문(피드 요약문)은 회원에게만 — 이 저장소는 requireMember 뒤에만 만들어지고 DB도 회원만 읽게 한다 (20261118140000_member_approval.sql)
+        await sb.from("articles").select(`${ARTICLE_COLS},text`).eq("id", id).maybeSingle(),
       );
       if (!row) return null;
       const [card] = await toCards(sb, [row]);
@@ -268,7 +268,7 @@ export function supabasePublicRepository(sb: SupabaseClient): PublicRepository {
           }
         }
       }
-      return publicDetail({ ...card, text: null, analysis, instrument_ids });
+      return memberDetail({ ...card, text: row.text ?? null, analysis, instrument_ids });
     },
 
     async searchEntities(q, type) {
@@ -367,7 +367,7 @@ const toInterest = (r: InterestRow): Interest => ({
   created_at: r.created_at,
 });
 
-/** `userId` must come from getSessionUserId(); RLS enforces the same boundary in the DB. */
+/** `userId` must come from the session (requireMember in lib/api/http.ts); RLS enforces the same boundary in the DB. */
 export function supabasePersonalRepository(sb: SupabaseClient, userId: string): PersonalRepository {
   async function watchlist(): Promise<Watchlist> {
     const rows = must<{ kind: WatchKind; target: string }[]>(
