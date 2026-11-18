@@ -4,6 +4,7 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 import { AppProvider } from "@/components/providers/AppProvider";
 import { TopBar } from "@/components/brief/TopBar";
+import { LegalLinks } from "@/components/shared/LegalLinks";
 
 export const metadata: Metadata = {
   title: "GlobeBrief",
@@ -18,7 +19,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="min-h-dvh">
         <AppProvider>
           <TopBar />
-          <main className="mx-auto w-full max-w-[1680px] px-4 pb-24 pt-4 md:pb-8">{children}</main>
+          <main className="mx-auto w-full max-w-[1680px] px-4 pb-6 pt-4 md:pb-8">{children}</main>
+          <footer className="mx-auto w-full max-w-[1680px] px-4 pb-24 text-xs text-muted md:pb-6">
+            <LegalLinks className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-3" />
+          </footer>
         </AppProvider>
       </body>
     </html>

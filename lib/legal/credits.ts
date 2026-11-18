@@ -1,0 +1,111 @@
+// 자료 출처·오픈소스 고지 (/credits). 자료를 새로 쓰거나 패키지를 더하면 여기에도 적는다 —
+// tests/unit/credits.test.ts가 package.json의 dependencies와 라이선스가 모두 적혀 있는지 확인한다.
+
+export interface DataCredit {
+  name: string;
+  url: string;
+  use: string;
+  terms: string;
+}
+
+export interface DataGroup {
+  title: string;
+  items: DataCredit[];
+}
+
+export const DATA_CREDITS: DataGroup[] = [
+  {
+    title: "뉴스",
+    items: [
+      {
+        name: "연합뉴스 · 한국경제 · 매일경제 · Yonhap News(영문) · The Korea Herald · BBC News · CNBC (RSS)",
+        url: "https://www.yna.co.kr",
+        use: "기사 제목·원문 링크·발행 시각. 피드 요약문은 AI 분석에만 쓰고 화면에 싣지 않습니다.",
+        terms: "기사의 저작권은 각 언론사에 있습니다. 기사 전문은 원문 링크로 언론사 사이트에서 읽을 수 있습니다.",
+      },
+      {
+        name: "The GDELT Project — DOC 2.0 API",
+        url: "https://www.gdeltproject.org",
+        use: "세계 기사 목록(제목·링크·언론사)",
+        terms: "GDELT 이용 조건에 따라 출처를 표시합니다.",
+      },
+    ],
+  },
+  {
+    title: "AI 분석",
+    items: [
+      {
+        name: "Anthropic Claude · Google Gemini",
+        url: "https://www.anthropic.com",
+        use: "기사 요약·번역·관련성 분석, 실험적 예측. 회원의 개인정보는 보내지 않습니다.",
+        terms: "AI가 만든 결과는 화면에 'AI 요약'·'AI 번역' 등으로 표시합니다.",
+      },
+    ],
+  },
+  {
+    title: "시장",
+    items: [
+      { name: "한국거래소(KRX) Open API", url: "https://openapi.krx.co.kr", use: "코스피·코스닥 지수, 국내 종목 일별 시세", terms: "KRX Open API 이용 조건" },
+      { name: "Alpha Vantage", url: "https://www.alphavantage.co", use: "미국 ETF·종목 일별 시세, 원/달러 환율", terms: "Alpha Vantage 이용 조건" },
+      { name: "Nasdaq Trader 심볼 목록", url: "https://www.nasdaqtrader.com", use: "미국 종목 검색 목록", terms: "공개 심볼 목록" },
+    ],
+  },
+  {
+    title: "지구본·지도",
+    items: [
+      { name: "NASA Blue Marble Next Generation (2004)", url: "https://visibleearth.nasa.gov/collection/1484/blue-marble", use: "지구 사진", terms: "Imagery by Reto Stöckli, NASA Earth Observatory. 공공 저작물(Public domain)" },
+      { name: "Natural Earth", url: "https://www.naturalearthdata.com", use: "국경선(1:5천만, 1:1억 1천만)", terms: "Public domain" },
+      { name: "world-atlas (Mike Bostock)", url: "https://github.com/topojson/world-atlas", use: "Natural Earth 국경 TopoJSON", terms: "ISC License" },
+      { name: "country-flag-icons", url: "https://gitlab.com/catamphetamine/country-flag-icons", use: "국기 그림", terms: "MIT License" },
+    ],
+  },
+  {
+    title: "지구본 레이어",
+    items: [
+      { name: "USGS Earthquake Hazards Program", url: "https://earthquake.usgs.gov", use: "지진 목록(규모 4.5 이상)과 ShakeMap 진도 범위", terms: "미국 정부 공공 자료(Public domain). 출처: U.S. Geological Survey" },
+      { name: "CelesTrak", url: "https://celestrak.org", use: "위성 궤도 자료(TLE)", terms: "CelesTrak 이용 조건에 따라 출처 표시" },
+      {
+        name: "The OpenSky Network",
+        url: "https://opensky-network.org",
+        use: "비행기 실시간 위치(비영리 이용)",
+        terms: "Matthias Schäfer, Martin Strohmeier, Vincent Lenders, Ivan Martinovic, Matthias Wilhelm. \"Bringing Up OpenSky: A Large-scale ADS-B Sensor Network for Research\". IPSN 2014.",
+      },
+    ],
+  },
+];
+
+export interface OssCredit {
+  name: string;
+  license: string;
+  url: string;
+}
+
+/** 웹 화면에 들어가는 오픈소스 패키지 (package.json dependencies) */
+export const OSS_CREDITS: OssCredit[] = [
+  { name: "next", license: "MIT", url: "https://nextjs.org" },
+  { name: "react", license: "MIT", url: "https://react.dev" },
+  { name: "react-dom", license: "MIT", url: "https://react.dev" },
+  { name: "three", license: "MIT", url: "https://threejs.org" },
+  { name: "react-globe.gl", license: "MIT", url: "https://github.com/vasturiano/react-globe.gl" },
+  { name: "recharts", license: "MIT", url: "https://github.com/recharts/recharts" },
+  { name: "satellite.js", license: "MIT", url: "https://github.com/shashwatak/satellite-js" },
+  { name: "topojson-client", license: "ISC", url: "https://github.com/topojson/topojson-client" },
+  { name: "world-atlas", license: "ISC", url: "https://github.com/topojson/world-atlas" },
+  { name: "country-flag-icons", license: "MIT", url: "https://gitlab.com/catamphetamine/country-flag-icons" },
+  { name: "pretendard", license: "OFL-1.1", url: "https://github.com/orioncactus/pretendard" },
+  { name: "@supabase/supabase-js", license: "MIT", url: "https://github.com/supabase/supabase-js" },
+  { name: "@supabase/ssr", license: "MIT", url: "https://github.com/supabase/ssr" },
+  { name: "zod", license: "MIT", url: "https://zod.dev" },
+  { name: "server-only", license: "MIT", url: "https://www.npmjs.com/package/server-only" },
+];
+
+/** AI 서비스(Python, services/ai/requirements.txt) */
+export const PYTHON_OSS_CREDITS: OssCredit[] = [
+  { name: "FastAPI", license: "MIT", url: "https://fastapi.tiangolo.com" },
+  { name: "Uvicorn", license: "BSD-3-Clause", url: "https://www.uvicorn.org" },
+  { name: "Pydantic", license: "MIT", url: "https://docs.pydantic.dev" },
+  { name: "anthropic (Python SDK)", license: "MIT", url: "https://github.com/anthropics/anthropic-sdk-python" },
+  { name: "google-genai", license: "Apache-2.0", url: "https://github.com/googleapis/python-genai" },
+  { name: "HTTPX", license: "BSD-3-Clause", url: "https://www.python-httpx.org" },
+  { name: "tzdata", license: "Apache-2.0", url: "https://github.com/python/tzdata" },
+];

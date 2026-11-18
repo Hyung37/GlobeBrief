@@ -55,30 +55,69 @@ export function checkBirthDate(v: string, today = kstDate()): string | null {
   return null;
 }
 
+/** 가입할 수 있는 최소 만 나이. 만 14세 미만은 법정대리인 동의가 필요해(개인정보 보호법 제22조의2) 받지 않는다 */
+export const MIN_SIGNUP_AGE = 14;
+
+/** 필수 동의 (이용약관 · 개인정보 수집·이용 · 만 14세 이상 확인) */
+export const REQUIRED_CONSENTS = {
+  agreeTerms: "이용약관에 동의해 주세요.",
+  agreePrivacy: "개인정보 수집·이용에 동의해 주세요.",
+  over14: `만 ${MIN_SIGNUP_AGE}세 이상만 가입할 수 있습니다.`,
+} as const;
+
+/** 가입 요청 (화면 → 서버) */
+export interface SignupRequest {
+  username: string;
+  password: string;
+  agreeTerms: boolean;
+  agreePrivacy: boolean;
+  over14: boolean;
+  /** 선택 동의: 생년월일·성별 수집·이용. 동의하지 않으면 두 값은 저장하지 않는다 */
+  agreeOptional: boolean;
+  birthDate?: string;
+  gender?: Gender | "";
+}
+
+/** 서버 검사를 통과한 가입 정보 */
 export interface SignupInput {
   username: string;
   password: string;
-  birthDate: string;
-  gender: Gender;
+  birthDate: string | null;
+  gender: Gender | null;
+  agreeOptional: boolean;
 }
 
 type Invalid = { ok: false; field: string; message: string };
 
-/** 서버용 전체 검사. 통과하면 정리된 값(아이디는 소문자) */
-export function validateSignup(raw: unknown): { ok: true; value: SignupInput } | Invalid {
+/** 서버용 전체 검사. 통과하면 정리된 값(아이디는 소문자). 생년월일·성별은 선택 동의가 있을 때만 남긴다 */
+export function validateSignup(raw: unknown, today = kstDate()): { ok: true; value: SignupInput } | Invalid {
   const o = (raw ?? {}) as Record<string, unknown>;
   const username = String(o.username ?? "").trim().toLowerCase();
   const password = String(o.password ?? "");
-  const birthDate = String(o.birthDate ?? "").trim();
-  const gender = String(o.gender ?? "");
   const u = checkUsername(username);
   if (u) return { ok: false, field: "username", message: u };
   const p = checkPassword(password, username);
   if (p) return { ok: false, field: "password", message: p };
-  const b = checkBirthDate(birthDate);
-  if (b) return { ok: false, field: "birthDate", message: b };
-  if (!Object.hasOwn(GENDERS, gender)) return { ok: false, field: "gender", message: "성별을 선택해 주세요." };
-  return { ok: true, value: { username, password, birthDate, gender: gender as Gender } };
+  for (const [k, message] of Object.entries(REQUIRED_CONSENTS)) if (o[k] !== true) return { ok: false, field: k, message };
+
+  const agreeOptional = o.agreeOptional === true;
+  if (!agreeOptional) return { ok: true, value: { username, password, birthDate: null, gender: null, agreeOptional } };
+  const birthDate = String(o.birthDate ?? "").trim() || null;
+  const gender = String(o.gender ?? "") || null;
+  if (birthDate) {
+    const b = checkBirthDate(birthDate, today);
+    if (b) return { ok: false, field: "birthDate", message: b };
+    if ((ageOn(birthDate, today) ?? 0) < MIN_SIGNUP_AGE) return { ok: false, field: "birthDate", message: REQUIRED_CONSENTS.over14 };
+  }
+  if (gender && !Object.hasOwn(GENDERS, gender)) return { ok: false, field: "gender", message: "성별을 다시 선택해 주세요." };
+  return { ok: true, value: { username, password, birthDate, gender: gender as Gender | null, agreeOptional } };
+}
+
+/** 회원 탈퇴: 현재 비밀번호로 한 번 더 확인한다. 누구의 계정인지는 세션에서만 정한다(요청 본문 X) */
+export function validateDeleteAccount(raw: unknown): { ok: true; value: { password: string } } | Invalid {
+  const password = String(((raw ?? {}) as Record<string, unknown>).password ?? "");
+  if (!password) return { ok: false, field: "password", message: "현재 비밀번호를 입력해 주세요." };
+  return { ok: true, value: { password } };
 }
 
 export function validateLogin(raw: unknown): { ok: true; value: { username: string; password: string } } | Invalid {

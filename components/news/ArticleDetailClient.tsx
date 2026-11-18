@@ -103,6 +103,18 @@ export function ArticleDetailClient({ id, initialView }: { id: string; initialVi
         </section>
       )}
 
+      {!a.is_synthetic ? (
+        // 언론사 기사: 본문·번역 본문은 저작권 때문에 싣지 않는다 (lib/news/display.ts). 제목 번역은 위 제목에
+        <section aria-labelledby="body" className="rounded-xl bg-soft p-5 text-sm ring-1 ring-line">
+          <h2 id="body" className="font-bold">기사 본문</h2>
+          <p className="mt-1 text-muted">
+            기사 본문은 언론사의 저작물이라 이 서비스에 싣지 않습니다.{" "}
+            <a href={a.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent underline">
+              {a.source}에서 원문 읽기 ↗
+            </a>
+          </p>
+        </section>
+      ) : (
       <section aria-labelledby="body">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="body" className="font-bold">본문</h2>
@@ -138,6 +150,7 @@ export function ArticleDetailClient({ id, initialView }: { id: string; initialVi
           )}
         </div>
       </section>
+      )}
 
       {an && (
         <section id="why" aria-labelledby="why-h" className="flex scroll-mt-28 flex-col gap-3">
@@ -145,7 +158,7 @@ export function ArticleDetailClient({ id, initialView }: { id: string; initialVi
           <p className="text-xs text-muted">관련성 수준은 연결의 명확성입니다. 사실일 확률이나 주가 방향을 뜻하지 않습니다.</p>
           {linked.length === 0 && <StateBox kind="empty" title="관심 카탈로그와 연결된 대상이 없습니다" />}
           {linked.map((m) => (
-            <MatchCard key={m.entity.id} m={m} lang={lang} text={a.text} />
+            <MatchCard key={m.entity.id} m={m} lang={lang} />
           ))}
           {unlinked.length > 0 && (
             <details className="rounded-xl p-4 text-sm ring-1 ring-line">
@@ -180,7 +193,7 @@ export function ArticleDetailClient({ id, initialView }: { id: string; initialVi
   );
 }
 
-function MatchCard({ m, lang, text }: { m: MatchView; lang: Lang; text: string | null }) {
+function MatchCard({ m, lang }: { m: MatchView; lang: Lang }) {
   return (
     <div className="rounded-xl p-4 ring-1 ring-line">
       <div className="flex flex-wrap items-center gap-2">
@@ -198,13 +211,13 @@ function MatchCard({ m, lang, text }: { m: MatchView; lang: Lang; text: string |
           {m.uncertainty && <p className="text-xs text-warn">불확실성: {m.uncertainty}</p>}
           {m.evidence.length > 0 && (
             <div>
-              <p className="text-xs text-muted">기사 속 근거 (원문 인용)</p>
+              <p className="text-xs text-muted">기사 속 근거 (원문 일부 인용)</p>
               <ul className="mt-1 space-y-1">
                 {m.evidence.map((e) => (
                   <li key={e.id}>
                     <blockquote className="border-l-2 border-accent pl-2 italic">“{e.quote}”</blockquote>
                     <span className="text-[11px] text-muted">
-                      {e.field === "title" ? "제목" : "본문"} {e.start}~{e.end}자 {e.field === "text" && !text ? "(본문 미보관)" : ""}
+                      {e.field === "title" ? "제목" : "본문"} {e.start}~{e.end}자
                     </span>
                   </li>
                 ))}

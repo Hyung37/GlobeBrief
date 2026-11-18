@@ -153,23 +153,49 @@ test.describe("design 2026-11-11 (globe-test)", () => {
     await expect(card(page, "독일").getByRole("button", { name: "독일 관심 국가 등록" })).toHaveAttribute("aria-pressed", "false");
   });
 
-  test("signup form: id·password·birth date·gender (알 수 없음), live validation and age; submit disabled in demo", async ({ page }) => {
+  test("signup form: id·password + required consents; birth date·gender only after the optional consent; submit disabled in demo", async ({ page }) => {
     await page.goto("/signup");
     await expect(page.getByRole("heading", { level: 1, name: "회원가입" })).toBeVisible();
     await expect(page.getByRole("note")).toContainText("시연 모드에는 로그인이 없습니다");
     await page.getByLabel("아이디").fill("ab");
     await page.getByLabel("아이디").blur();
     await expect(page.getByText(/아이디는 영문 소문자로 시작하는/)).toBeVisible();
-    await page.getByLabel("생년월일").fill("2000-01-15");
-    await expect(page.getByText(/만 \d+세/)).toBeVisible();
+    for (const t of ["(필수) 이용약관 동의", "(필수) 개인정보 수집·이용 동의", "(필수) 만 14세 이상입니다"]) await expect(page.getByLabel(t)).not.toBeChecked();
+    await expect(page.getByLabel("생년월일", { exact: true })).toHaveCount(0); // 선택 동의 전에는 묻지 않는다
+    await page.getByLabel("(선택) 생년월일·성별 수집·이용 동의").check();
+    await page.getByLabel("생년월일", { exact: true }).fill("2000-01-15");
+    await expect(page.getByRole("status", { name: "나이" })).toHaveText(/만 \d+세/);
     for (const g of ["남성", "여성", "알 수 없음"]) await expect(page.getByText(g, { exact: true })).toBeVisible();
     await page.getByText("알 수 없음", { exact: true }).click();
     await expect(page.getByRole("radio", { name: "알 수 없음" })).toBeChecked();
+    await page.getByLabel("전체 동의 (선택 항목 포함)").check();
+    await expect(page.getByLabel("(필수) 만 14세 이상입니다")).toBeChecked();
     await expect(page.getByRole("button", { name: "가입하기" })).toBeDisabled();
     await page.goto("/login");
     await expect(page.getByLabel("아이디")).toBeVisible();
     await expect(page.getByLabel("비밀번호")).toBeVisible();
     await expect(page.getByRole("button", { name: "로그인" })).toBeDisabled();
+  });
+
+  test("legal pages: footer links to terms·privacy·credits on every page; account deletion is refused in demo", async ({ page, request }) => {
+    await page.goto("/");
+    const legal = page.getByRole("navigation", { name: "약관·정책" });
+    for (const [name, href] of [["이용약관", "/terms"], ["개인정보 처리방침", "/privacy"], ["자료 출처·오픈소스", "/credits"]])
+      await expect(legal.getByRole("link", { name })).toHaveAttribute("href", href);
+    // 클릭 이동은 지구본이 없는 화면에서 (소프트웨어 렌더러에서 지구본 첫 화면이 무거워 전체 실행 때 느려진다)
+    await page.goto("/news");
+    await page.getByRole("navigation", { name: "약관·정책" }).getByRole("link", { name: "개인정보 처리방침" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "개인정보 처리방침" })).toBeVisible();
+    for (const h of ["1. 처리하는 개인정보와 목적", "4. 처리 위탁과 국외 이전", "9. 개인정보 보호책임자"]) await expect(page.getByRole("heading", { level: 2, name: h })).toBeVisible();
+    await page.getByRole("navigation", { name: "약관·정책" }).getByRole("link", { name: "이용약관" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "이용약관" })).toBeVisible();
+    await expect(page.getByText("투자 권유나 투자 자문이 아닙니다.")).toBeVisible();
+    await page.getByRole("navigation", { name: "약관·정책" }).getByRole("link", { name: "자료 출처·오픈소스" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "자료 출처·오픈소스" })).toBeVisible();
+    for (const t of ["The OpenSky Network", "USGS Earthquake Hazards Program", "three"]) await expect(page.getByRole("link", { name: t, exact: true })).toBeVisible();
+    const del = await request.post("/api/auth/delete-account", { data: { password: "x" } });
+    expect(del.status()).toBe(409);
+    expect((await del.json()).error.code).toBe("DEMO_MODE");
   });
 
   test("market: tiles say why there is no value instead of showing a number", async ({ page }) => {

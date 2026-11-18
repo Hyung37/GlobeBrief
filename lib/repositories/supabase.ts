@@ -20,6 +20,7 @@ import { decodeCursor, encodeCursor } from "./cursor";
 import type { HistoryRange, PersonalRepository, PublicRepository } from "./types";
 import { toggleWatch, type Watchlist, type WatchKind } from "../watchlist";
 import { analysisView } from "./views";
+import { publicCard, publicDetail } from "../news/display";
 
 /**
  * Live implementation over Supabase. Untested against a real project until T03/T04 smoke
@@ -47,7 +48,6 @@ interface ArticleRow {
   first_seen_at: string;
   analysis_basis: ArticleCard["analysis_basis"];
   analysis_status: ArticleCard["analysis_status"];
-  text?: string | null;
   image_url: string | null;
   latest_analysis_id: string | null;
   article_countries?: { country_code: string; role: ArticleCard["countries"][number]["role"]; source?: string }[];
@@ -85,6 +85,7 @@ function toEntity(r: EntityRow): Entity {
   };
 }
 
+/** 공개 범위는 lib/news/display.ts (언론사 이미지·본문은 내보내지 않는다) */
 function toCard(r: ArticleRow, links: ArticleCard["links"] = []): ArticleCard {
   const translated: ArticleCard["translated_title"] = {};
   const summary: ArticleCard["summary"] = {};
@@ -94,7 +95,7 @@ function toCard(r: ArticleRow, links: ArticleCard["links"] = []): ArticleCard {
     const first = l.summary_json?.key_points?.[0];
     if (first) summary[l.language] = first;
   }
-  return {
+  return publicCard({
     id: r.id,
     url: r.canonical_url,
     source: r.source,
@@ -112,7 +113,7 @@ function toCard(r: ArticleRow, links: ArticleCard["links"] = []): ArticleCard {
     analysis_status: r.analysis_status,
     countries: (r.article_countries ?? []).map((c) => ({ code: c.country_code, role: c.role, provisional: c.source === "source_query" })),
     is_synthetic: false,
-  };
+  });
 }
 
 function toInstrument(r: InstrumentRow, latest: Instrument["latest"]): Instrument {
@@ -221,7 +222,8 @@ export function supabasePublicRepository(sb: SupabaseClient): PublicRepository {
 
     async getArticle(id) {
       const row = must<ArticleRow | null>(
-        await sb.from("articles").select(`${ARTICLE_COLS},text`).eq("id", id).maybeSingle(),
+        // 본문(피드 요약문)은 읽지 않는다 — 공개 역할에는 그 칸 권한이 없다 (20261118120000_hide_article_text.sql)
+        await sb.from("articles").select(ARTICLE_COLS).eq("id", id).maybeSingle(),
       );
       if (!row) return null;
       const [card] = await toCards(sb, [row]);
@@ -266,7 +268,7 @@ export function supabasePublicRepository(sb: SupabaseClient): PublicRepository {
           }
         }
       }
-      return { ...card, text: row.text ?? null, analysis, instrument_ids };
+      return publicDetail({ ...card, text: null, analysis, instrument_ids });
     },
 
     async searchEntities(q, type) {

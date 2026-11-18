@@ -1,26 +1,29 @@
 import { ApiError, handler, jsonBody, ok, personalRepo } from "@/lib/api/http";
 import { assertSameOriginJson, requireLiveMode, sessionUser } from "@/lib/auth/server";
 import { loginEmail, validateSignup } from "@/lib/auth/rules";
+import { POLICY_VERSION } from "@/lib/legal/policy";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 /**
- * 회원가입 { username, password, birthDate, gender }.
+ * 회원가입 { username, password, 필수 동의 3개, agreeOptional, birthDate?, gender? } (lib/auth/rules.ts).
  * 계정은 service role로 만든다(내부 주소라 확인 메일을 보내지 않음). 가입 정보는 user_metadata → 트리거 → profiles.
+ * 생년월일·성별은 선택 동의가 있을 때만 넘긴다. 동의 기록(약관 버전·시각)은 사용자가 고칠 수 없는 app_metadata에 남긴다.
  */
 export const POST = handler(async (req: Request) => {
   requireLiveMode();
   assertSameOriginJson(req);
   const v = validateSignup(await jsonBody(req));
   if (!v.ok) throw new ApiError(400, "INVALID_INPUT", v.message);
-  const { username, password, birthDate, gender } = v.value;
+  const { username, password, birthDate, gender, agreeOptional } = v.value;
 
   const admin = createSupabaseAdminClient();
   const { error } = await admin.auth.admin.createUser({
     email: loginEmail(username),
     password,
     email_confirm: true,
-    user_metadata: { username, birth_date: birthDate, gender },
+    user_metadata: { username, ...(birthDate && { birth_date: birthDate }), ...(gender && { gender }) },
+    app_metadata: { consents: { terms: POLICY_VERSION, privacy: POLICY_VERSION, over14: true, optional: agreeOptional, agreed_at: new Date().toISOString() } },
   });
   if (error) {
     if (/already|exists|registered/i.test(error.message)) throw new ApiError(409, "USERNAME_TAKEN", "이미 사용 중인 아이디입니다.");

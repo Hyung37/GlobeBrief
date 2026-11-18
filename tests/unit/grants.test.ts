@@ -117,6 +117,31 @@ describe("table grants (Data API exposure)", () => {
     expect(sql).not.toMatch(/grant update on public\.profiles/);
   });
 
+  it("article text (publisher feed excerpt) is not readable through the Data API — copyright", () => {
+    const file = readdirSync(dir).find((f) => f.endsWith("_hide_article_text.sql"));
+    expect(file, "hide-article-text migration").toBeTruthy();
+    const m = readFileSync(path.join(dir, file!), "utf8").replace(/--[^\n]*/g, "").replace(/\s+/g, " ").toLowerCase();
+    const revokeAt = m.indexOf("revoke select on public.articles from anon, authenticated;");
+    expect(revokeAt, "table-level select revoked").toBeGreaterThanOrEqual(0);
+    const g = /grant select \(([^)]*)\) on public\.articles to anon, authenticated;/.exec(m);
+    expect(g, "column-level grant").not.toBeNull();
+    expect(g!.index).toBeGreaterThan(revokeAt);
+    const cols = g![1].split(",").map((c) => c.trim());
+    expect(cols).not.toContain("text");
+    // 앱이 읽는 칸은 모두 열려 있어야 한다 (lib/repositories/supabase.ts ARTICLE_COLS)
+    const repo = readFileSync(path.resolve(import.meta.dirname, "../../lib/repositories/supabase.ts"), "utf8");
+    // 관계 묶음(article_countries(...) 등)은 다른 표라 빼고 articles 칸만
+    let colsExpr = /const ARTICLE_COLS =\s*"([^"]*)"/.exec(repo)![1];
+    while (/\w+\([^()]*\)/.test(colsExpr)) colsExpr = colsExpr.replace(/\w+\([^()]*\)/g, "");
+    const used = colsExpr.split(",").map((c) => c.trim()).filter(Boolean);
+    expect(used).toContain("title");
+    for (const c of used) expect(cols, c).toContain(c);
+    expect(repo).not.toMatch(/ARTICLE_COLS\},text/);
+    // 이 마이그레이션 뒤에 표 전체 select를 다시 주지 않는다
+    const later = readdirSync(dir).filter((f) => f.endsWith(".sql") && f > file!).map((f) => readFileSync(path.join(dir, f), "utf8").toLowerCase());
+    for (const s of later) expect(s).not.toMatch(/grant select on[^;]*public\.articles[^;]*to[^;]*anon/);
+  });
+
   it("authenticated writes only where an RLS policy allows that command", () => {
     for (const t of tables) {
       for (const cmd of ["insert", "update", "delete"]) {

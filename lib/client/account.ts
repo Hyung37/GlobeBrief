@@ -3,7 +3,7 @@
 // 관심 등록은 로그인한 계정에만 저장된다(Supabase, /api/me/watchlist — 사용자 ID는 서버가 세션에서만 얻는다).
 // 시연 모드(DATA_MODE=demo)에는 로그인이 없으므로 항상 로그인 전 상태다.
 import { useEffect, useSyncExternalStore } from "react";
-import type { PublicUser, SignupInput } from "../auth/rules";
+import type { PublicUser, SignupRequest } from "../auth/rules";
 import { PUBLIC_DATA_MODE } from "../public-config";
 import { MAX_WATCH, toggleWatch, type Watchlist, type WatchKind } from "../watchlist";
 import { apiFetch, ApiClientError } from "./api";
@@ -51,13 +51,19 @@ export async function login(username: string, password: string) {
   apply(data);
 }
 
-export async function signup(input: SignupInput) {
+export async function signup(input: SignupRequest) {
   const { data } = await apiFetch<Me>("/api/auth/signup", { method: "POST", body: JSON.stringify(input) });
   apply(data);
 }
 
 export async function logout() {
   await apiFetch("/api/auth/logout", { method: "POST", body: "{}" });
+  apply({ user: null, watchlist: null });
+}
+
+/** 회원 탈퇴: 현재 비밀번호를 다시 확인한 뒤 계정과 모든 개인 기록을 지운다 (되돌릴 수 없음) */
+export async function deleteAccount(password: string) {
+  await apiFetch("/api/auth/delete-account", { method: "POST", body: JSON.stringify({ password }) });
   apply({ user: null, watchlist: null });
 }
 

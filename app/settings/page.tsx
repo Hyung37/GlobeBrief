@@ -6,6 +6,8 @@ import { formatDateTime, LANG_LABEL } from "@/lib/client/format";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { useApp } from "@/components/providers/AppProvider";
 import { StateBox } from "@/components/shared/ui";
+import { DeleteAccount } from "@/components/brief/DeleteAccount";
+import { LegalLinks } from "@/components/shared/LegalLinks";
 
 const TIMEZONES = ["Asia/Seoul", "Asia/Tokyo", "America/New_York", "Europe/London", "UTC"];
 
@@ -68,18 +70,26 @@ export default function SettingsPage() {
         {mode === "demo" ? (
           <p className="text-muted">시연 모드에는 로그인이 없습니다. 로그인·회원가입과 관심 설정은 실제 계정 저장소(Supabase)가 연결된 뒤 사용할 수 있습니다.</p>
         ) : signedIn ? (
-          <button
-            onClick={async () => {
-              await getSupabaseBrowserClient().auth.signOut();
-              window.location.assign(new URL("/", window.location.origin));
-            }}
-            className="w-fit rounded-xl bg-white px-3.5 py-2 font-semibold ring-1 ring-line hover:bg-soft"
-          >
-            로그아웃
-          </button>
+          <>
+            <button
+              onClick={async () => {
+                await getSupabaseBrowserClient().auth.signOut();
+                window.location.assign(new URL("/", window.location.origin));
+              }}
+              className="w-fit rounded-xl bg-white px-3.5 py-2 font-semibold ring-1 ring-line hover:bg-soft"
+            >
+              로그아웃
+            </button>
+            <DeleteAccount />
+          </>
         ) : (
           <a href="/login" className="text-accent underline">로그인</a>
         )}
+      </section>
+
+      <section className="flex flex-col gap-2 rounded-2xl bg-white p-5 text-sm shadow-[var(--shadow-card)]">
+        <h2 className="font-bold">약관·정책</h2>
+        <LegalLinks className="flex flex-wrap gap-x-4 gap-y-1 text-accent" />
       </section>
     </div>
   );
