@@ -1,5 +1,6 @@
 // 회원가입·로그인 입력 규칙 — 화면(즉시 안내)과 서버(최종 검사)가 같은 규칙을 쓴다.
 // 계정은 Supabase Auth에 둔다. Supabase는 이메일이 필요하므로 아이디를 내부용 주소로 바꿔 쓴다(메일은 보내지 않음).
+import type { Plan } from "./plan";
 
 export const GENDERS = { male: "남성", female: "여성", unknown: "알 수 없음" } as const;
 export type Gender = keyof typeof GENDERS;
@@ -96,4 +97,6 @@ export interface PublicUser {
   gender: Gender | null;
   /** 생년월일로 계산한 만 나이 */
   age: number | null;
+  /** 요금제 (lib/auth/plan.ts). 화면 잠금 표시용 — 구독자 전용 자료는 서버가 다시 확인한다 */
+  plan: Plan;
 }

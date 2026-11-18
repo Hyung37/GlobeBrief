@@ -10,7 +10,9 @@ import { focusAltitude, homeAltitude } from "@/lib/globe/zoom";
 import { sharpDayTexture, webglRendererName } from "@/lib/globe/texture";
 import { circleRing, epicenterSize, type QuakeWithZone } from "@/lib/layers/earthquakes";
 import { displayAltitude, isKoreanSatellite, satelliteModel, satPosition, type SatPosition } from "@/lib/layers/satellites";
+import { nearestFlight, type Flight } from "@/lib/layers/flights";
 import { buildSatelliteModel } from "./satelliteModels";
+import { clearFlightMesh, createFlightMesh, disposeFlightMesh, flightScale, updateFlightMesh, type FlightPoint } from "./flightsLayer";
 
 type CountryFeature = Feature<Geometry, { name: string }> & { code: string | null };
 /** 지진 피해 범위 원 (나라 다각형과 같은 층에 그린다) */
@@ -27,7 +29,14 @@ export interface GlobeSatellite {
 }
 
 /** 지구본에서 누른 레이어 항목 */
-export type LayerPick = { kind: "quake"; quake: QuakeWithZone } | { kind: "satellite"; satellite: GlobeSatellite; position: SatPosition };
+export type LayerPick =
+  | { kind: "quake"; quake: QuakeWithZone }
+  | { kind: "satellite"; satellite: GlobeSatellite; position: SatPosition }
+  | { kind: "flight"; flight: Flight; position: { lat: number; lng: number } };
+
+/** 비행기 레이어: 물체 하나(InstancedMesh)에 모든 비행기를 그린다 */
+const FLIGHT_LAYER = [{ id: "flights" }];
+const NO_LAYER: object[] = [];
 
 type SatPoint = GlobeSatellite & SatPosition & { alt: number };
 
@@ -103,6 +112,8 @@ interface Props {
   quakes?: QuakeWithZone[];
   /** 위성 레이어: 3D 모형이 실시간 위치로 움직임. 없으면 안 그림 */
   satellites?: GlobeSatellite[];
+  /** 비행기 레이어(구독자 전용): 받은 위치에서 속도·방향으로 1초마다 예측 이동. `maxSec`초까지만 예측. 없으면 안 그림 */
+  flights?: { list: Flight[]; maxSec: number };
   onLayerPick?(pick: LayerPick): void;
 }
 
@@ -188,6 +199,7 @@ export default function BriefGlobe({
   onFailure,
   quakes = NO_QUAKES,
   satellites = NO_SATS,
+  flights,
   onLayerPick,
 }: Props) {
   const satPoints = useSatellitePoints(satellites);
@@ -458,6 +470,36 @@ export default function BriefGlobe({
     [onLayerPick],
   );
 
+  // ── 비행기: 하나의 InstancedMesh를 계속 쓰고, 1초마다 예측 위치·방향만 바꾼다 (React 다시 그리기 없음) ──
+  const flightMesh = useMemo(() => createFlightMesh(100), []);
+  useEffect(() => () => disposeFlightMesh(flightMesh), [flightMesh]);
+  const flightPoints = useRef<FlightPoint[]>([]);
+  const flightList = flights?.list;
+  const flightMaxSec = flights?.maxSec ?? 0;
+  const planeScale = flightScale(povAlt);
+  useEffect(() => {
+    if (!flightList?.length) {
+      flightPoints.current = clearFlightMesh(flightMesh);
+      return;
+    }
+    const radius = ref.current?.getGlobeRadius() ?? 100;
+    const tick = () => {
+      flightPoints.current = updateFlightMesh(flightMesh, flightList, Date.now() / 1000, flightMaxSec, planeScale, radius);
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [flightMesh, flightList, flightMaxSec, planeScale]);
+  const flightObject = useCallback(() => flightMesh, [flightMesh]);
+  /** 누른 곳에서 가장 가까운 비행기 (확대할수록 좁은 범위에서 찾는다) */
+  const onCustomLayerClick = useCallback(
+    (_obj: object, _ev: MouseEvent, at: { lat: number; lng: number }) => {
+      const hit = nearestFlight(flightPoints.current, at.lat, at.lng, Math.max(15, povAlt * 120));
+      if (hit) onLayerPick?.({ kind: "flight", flight: hit.flight, position: { lat: hit.lat, lng: hit.lng } });
+    },
+    [onLayerPick, povAlt],
+  );
+
   // 이름표: 점은 나라 중심에, 글상자는 점 바로 위 가운데에 붙인다
   const labelData = useMemo(
     () =>
@@ -550,6 +592,10 @@ export default function BriefGlobe({
           objectThreeObject={satelliteObject}
           objectLabel={satelliteLabelHtml}
           onObjectClick={onObjectClick}
+          // ── 비행기(구독자 전용): 진행 방향을 향한 모형, 1초마다 예측 이동 ──
+          customLayerData={flightList?.length ? FLIGHT_LAYER : NO_LAYER}
+          customThreeObject={flightObject}
+          onCustomLayerClick={onCustomLayerClick}
           onZoom={onZoom}
           onGlobeReady={onReady}
         />

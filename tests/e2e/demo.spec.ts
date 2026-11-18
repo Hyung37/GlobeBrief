@@ -334,6 +334,33 @@ test.describe("globe explore mode (2026-11-16)", () => {
     await sat.uncheck();
     await expect(status).toHaveCount(0);
   });
+
+  test("flights are subscriber-only: API refuses without a subscriber session, panel shows a lock and notice, no data is fetched", async ({ page, request }) => {
+    // 시연 모드에는 로그인·구독이 없으므로 서버가 항상 거절한다 (외부 호출 전에 거절 — 오프라인 오류가 아님)
+    const res = await request.get("/api/layers/flights");
+    expect(res.status()).toBe(403);
+    const body = await res.json();
+    expect(body.error.code).toBe("SUBSCRIBERS_ONLY");
+    expect(res.headers()["cache-control"]).toContain("no-store");
+
+    const asked: string[] = [];
+    page.on("request", (r) => r.url().includes("/api/layers/flights") && asked.push(r.url()));
+    // 예전에 켜 둔 기록이 있어도 구독자가 아니면 자료를 묻지 않는다
+    await page.addInitScript(() => localStorage.setItem("globebrief.layers", JSON.stringify({ flights: true })));
+    await page.goto("/?country=");
+    await enter(page).click();
+    await page.getByRole("button", { name: "지구본 레이어" }).click();
+    const panel = page.getByRole("group", { name: "지구본 레이어" });
+    await expect(panel.getByRole("checkbox", { name: /비행기/ })).toHaveCount(0);
+    const locked = panel.getByRole("button", { name: /비행기.*구독자 전용/ });
+    await expect(locked).toHaveAttribute("aria-expanded", "false");
+    await locked.click();
+    await expect(locked).toHaveAttribute("aria-expanded", "true");
+    await expect(panel.getByRole("note")).toContainText("구독자 전용");
+    await expect(panel.getByRole("note")).toContainText("시연 모드");
+    await expect(page.getByRole("status", { name: "레이어 상태" })).toHaveCount(0);
+    expect(asked).toEqual([]);
+  });
 });
 
 function vpCenter(page: Page) {

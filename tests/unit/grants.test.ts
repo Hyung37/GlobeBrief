@@ -108,6 +108,15 @@ describe("table grants (Data API exposure)", () => {
     expect(sql).toMatch(/alter table public\.profiles add column gender text/);
   });
 
+  it("subscription plan on profiles defaults to free and is never user-editable (admin sets it by SQL)", () => {
+    expect(sql).toMatch(/alter table public\.profiles add column plan text not null default 'free' check \(plan in \('free', ?'subscriber'\)\)/);
+    const colGrants = [...sql.matchAll(/grant update \(([^)]*)\) on public\.profiles to [\w, ]+;/g)].map((m) => m[1]);
+    for (const cols of colGrants) expect(cols, cols).not.toContain("plan");
+    // 사용자가 profiles 행을 직접 만들 수도 없다 (가입 트리거만 만든다)
+    expect(privsOf("authenticated", "profiles").has("insert")).toBe(false);
+    expect(sql).not.toMatch(/grant update on public\.profiles/);
+  });
+
   it("authenticated writes only where an RLS policy allows that command", () => {
     for (const t of tables) {
       for (const cmd of ["insert", "update", "delete"]) {

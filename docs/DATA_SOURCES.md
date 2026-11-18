@@ -63,6 +63,16 @@ world-atlas (ISC, Natural Earth public domain). 지구본 국경은 촘촘한 1:
 
 지구 사진: NASA Blue Marble Next Generation (2004년 4월, 지형·해저 지형 포함, 21600×10800, public domain)을 `scripts/build-textures.py`로 8k·4k·2k WebP로 줄여 `public/textures`에 포함. 큰 화면은 8k, 휴대폰·8k 미지원 GPU는 4k, 그래픽 카드 없이 CPU로 그리는 환경은 2k만 쓴다(`lib/globe/texture.ts`).
 
+## 지구본 레이어 (둘러보기 전용)
+
+| 레이어 | 출처 | 키 | 서버 갱신 | 비고 |
+| --- | --- | --- | --- | --- |
+| 지진 | USGS 지진 피드(규모 4.5+, 7일) + ShakeMap 진도 등고선 | 없음 | 10분(피해 범위 1시간) | 공개 자료 |
+| 위성 | CelesTrak 궤도 자료(TLE) | 없음 | 2시간 | 위치는 브라우저가 1초마다 계산(satellite.js) |
+| 비행기(구독자 전용) | OpenSky Network `/states/all` | `OPENSKY_CLIENT_ID`·`OPENSKY_CLIENT_SECRET`(OAuth2, 서버 전용). 없으면 익명 | 계정 90초 · 익명 15분 | 하루 크레딧 계정 4,000·익명 400, 전 세계 1회 4크레딧(공식 문서 2026-11-18 확인). **상업적 이용은 OpenSky에 별도 문의** — 실제 결제를 받는 구독 전에 라이선스 확인 |
+
+`LAYERS_OFFLINE=1`이면 세 레이어 모두 외부 호출 없이 503을 돌려준다(E2E). 비행기는 그 전에 구독자 확인(401/403)을 먼저 한다.
+
 ## 시장: 한국 지수 (코스피·코스닥) — 출처 결정 (2026-10-28)
 
 예측(ADR 0004)과 시장 정보에 필요. **결정: KRX Open API를 쓴다.** 어댑터 `lib/providers/market/krx.ts`(테스트 `tests/unit/krx.test.ts`), 키 `KRX_API_KEY`. 종목 `inst-kospi`(`kospi_dd_trd:코스피`)·`inst-kosdaq`(`kosdaq_dd_trd:코스닥`), `supported=true`. 날짜당 1회 호출이라 첫 실행은 150일(약 101거래일) 백필, 이후 마지막 저장일 다음 날부터. **2026-11-04 DB 저장 검증됨**: 각 101거래일, 재실행 시 중복 없음.

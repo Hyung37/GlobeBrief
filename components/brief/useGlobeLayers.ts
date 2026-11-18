@@ -1,28 +1,31 @@
 "use client";
-// 둘러보기 화면의 재미 레이어(위성·지진): 켜기/끄기(브라우저에 기억) + 자료 받기.
-// 둘러보기 중이고 켜져 있을 때만 서버에 묻는다.
-import { useCallback, useEffect, useState } from "react";
+// 둘러보기 화면의 재미 레이어(위성·지진·비행기): 켜기/끄기(브라우저에 기억) + 자료 받기.
+// 둘러보기 중이고 켜져 있을 때만 서버에 묻는다. 비행기는 구독자일 때만 묻는다(서버도 다시 확인).
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApi } from "@/lib/client/hooks";
+import { FLIGHT_REFRESH_SEC, fromTuple, type Flight } from "@/lib/layers/flights";
+import type { FlightsResponse } from "@/lib/layers/flights-service";
 import type { EarthquakesResponse, SatellitesResponse } from "@/lib/layers/service";
 
-export type LayerId = "satellites" | "earthquakes";
+export type LayerId = "satellites" | "earthquakes" | "flights";
 export type LayerToggles = Record<LayerId, boolean>;
 
 const STORAGE_KEY = "globebrief.layers";
-const DEFAULT: LayerToggles = { satellites: false, earthquakes: false };
+const DEFAULT: LayerToggles = { satellites: false, earthquakes: false, flights: false };
 /** 지진은 서버가 10분마다 새로 받으므로 화면도 10분마다 다시 묻는다 */
 const EARTHQUAKE_REFRESH_MS = 10 * 60_000;
 
 function readStored(): LayerToggles {
   try {
     const v = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
-    return { satellites: v?.satellites === true, earthquakes: v?.earthquakes === true };
+    return { satellites: v?.satellites === true, earthquakes: v?.earthquakes === true, flights: v?.flights === true };
   } catch {
     return DEFAULT;
   }
 }
 
-export function useGlobeLayers(active: boolean) {
+/** `subscriber`: 로그인한 구독자인지 (화면 판단 — 비행기 자료는 서버가 세션으로 다시 확인한다) */
+export function useGlobeLayers(active: boolean, subscriber: boolean) {
   // 둘러보기 화면은 처음 그릴 때 보이지 않으므로, 저장된 값을 바로 읽어도 서버 화면과 어긋나지 않는다
   const [on, setOn] = useState<LayerToggles>(() => (typeof window === "undefined" ? DEFAULT : readStored()));
 
@@ -40,6 +43,11 @@ export function useGlobeLayers(active: boolean) {
 
   const quakes = useLayer<EarthquakesResponse>(active && on.earthquakes, "/api/layers/earthquakes");
   const satellites = useLayer<SatellitesResponse>(active && on.satellites, "/api/layers/satellites");
+  // 구독자가 아니면 켜 둔 기록이 있어도 묻지 않는다 (잠금 표시만)
+  const flightsOn = active && on.flights && subscriber;
+  const flights = useLayer<FlightsResponse>(flightsOn, "/api/layers/flights");
+  const flightItems = flights.data?.items;
+  const flightList = useMemo<Flight[] | null>(() => (flightItems ? flightItems.map(fromTuple) : null), [flightItems]);
 
   const reloadQuakes = quakes.reload;
   useEffect(() => {
@@ -48,7 +56,16 @@ export function useGlobeLayers(active: boolean) {
     return () => window.clearInterval(id);
   }, [active, on.earthquakes, reloadQuakes]);
 
-  return { on, toggle, quakes, satellites };
+  // 비행기: 서버가 다시 받는 주기(계정 90초·익명 15분)마다 다시 묻는다. 그 사이 위치는 화면이 예측한다
+  const reloadFlights = flights.reload;
+  const flightRefreshMs = (flights.data?.refreshSec ?? FLIGHT_REFRESH_SEC.account) * 1000;
+  useEffect(() => {
+    if (!flightsOn) return;
+    const id = window.setInterval(reloadFlights, flightRefreshMs);
+    return () => window.clearInterval(id);
+  }, [flightsOn, reloadFlights, flightRefreshMs]);
+
+  return { on, toggle, quakes, satellites, flights, flightList, subscriber };
 }
 
 export interface LayerState<T> {

@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useApi } from "@/lib/client/hooks";
 import { useAccount } from "@/lib/client/account";
+import { isSubscriber } from "@/lib/auth/plan";
 import { COUNTRY_BY_CODE } from "@/lib/countries";
 import { nextSelection } from "@/lib/globe/select";
 import type { Quote } from "@/lib/quotes/types";
@@ -132,13 +133,21 @@ export function HomeDashboard() {
     setExplore(true);
     if (autoRotateOn) play(); // 들어가자마자 회전
   };
-  // 재미 레이어(위성·지진)는 둘러보기에서만 보이고, 둘러보기 중일 때만 자료를 받는다
-  const layers = useGlobeLayers(explore);
+  // 재미 레이어(위성·지진·비행기)는 둘러보기에서만 보이고, 둘러보기 중일 때만 자료를 받는다.
+  // 비행기는 구독자 전용: 화면은 계정 요금제로 잠금을 표시하고, 서버가 세션으로 다시 확인한다
+  const subscriber = isSubscriber(me.user);
+  const layers = useGlobeLayers(explore, subscriber);
+  const flightsData = layers.flights.data;
+  const flightLayer = useMemo(
+    () => (explore && subscriber && layers.flightList && flightsData ? { list: layers.flightList, maxSec: flightsData.refreshSec + 120 } : undefined),
+    [explore, subscriber, layers.flightList, flightsData],
+  );
   const [layerPanel, setLayerPanel] = useState(false);
   const [pick, setPick] = useState<LayerPick | null>(null);
   const toggleLayer = (id: LayerId, value: boolean) => {
     layers.toggle(id, value);
-    if (!value && pick && (pick.kind === "quake" ? id === "earthquakes" : id === "satellites")) setPick(null);
+    const pickLayer: Record<LayerPick["kind"], LayerId> = { quake: "earthquakes", satellite: "satellites", flight: "flights" };
+    if (!value && pick && pickLayer[pick.kind] === id) setPick(null);
   };
   const exitExplore = useCallback(() => {
     setExplore(false);
@@ -241,6 +250,7 @@ export function HomeDashboard() {
                   onFailure={onFailure}
                   quakes={explore ? layers.quakes.data?.items : undefined}
                   satellites={explore ? layers.satellites.data?.items : undefined}
+                  flights={flightLayer}
                   onLayerPick={setPick}
                 />
               )
@@ -349,11 +359,11 @@ export function HomeDashboard() {
               /* 아래 이슈 띠 (시안): 최신 기사 */
               <IssueTicker items={latest.items} />
             )}
-            {explore && layerPanel && <LayerPanel on={layers.on} onToggle={toggleLayer} onClose={() => setLayerPanel(false)} />}
+            {explore && layerPanel && <LayerPanel on={layers.on} onToggle={toggleLayer} onClose={() => setLayerPanel(false)} subscriber={subscriber} signedIn={me.signedIn} />}
             {explore && (
               <div className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col items-start gap-2">
                 {pick && <LayerPickCard pick={pick} onClose={() => setPick(null)} />}
-                <LayerStatus on={layers.on} quakes={layers.quakes} satellites={layers.satellites} />
+                <LayerStatus on={layers.on} quakes={layers.quakes} satellites={layers.satellites} flights={layers.flights} subscriber={subscriber} />
               </div>
             )}
             {!valid && (

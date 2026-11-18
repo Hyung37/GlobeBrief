@@ -2,14 +2,15 @@ import "server-only";
 // 지구본 레이어 자료를 서버에서 받아 메모리에 캐시한다. 모든 사용자가 같은 결과를 나눠 써서
 // 사용자가 늘어도 외부 호출 수가 늘지 않는다. 실패하면 오류를 그대로 알린다(가짜 값 없음).
 import { ApiError } from "../api/http";
+import { cached } from "./cache";
 import { DAMAGE_MMI, damageRadiusKm, normalizeUsgs, shakemapContourUrl, type DamageZone, type Quake, type QuakeWithZone } from "./earthquakes";
 import { parseTle, satelliteLabel, type TleRecord } from "./satellites";
 
 /** LAYERS_OFFLINE=1: 외부 자료를 부르지 않는다 (E2E·오프라인 시연. TRD §14.2 "E2E는 외부 호출 없음") */
-const offline = () => process.env.LAYERS_OFFLINE === "1";
-const offlineError = () => new ApiError(503, "LAYERS_OFFLINE", "외부 자료 조회를 끈 환경입니다 (LAYERS_OFFLINE=1)");
+export const offline = () => process.env.LAYERS_OFFLINE === "1";
+export const offlineError = () => new ApiError(503, "LAYERS_OFFLINE", "외부 자료 조회를 끈 환경입니다 (LAYERS_OFFLINE=1)");
 
-const UA = { "User-Agent": "GlobeBrief/0.1 (student project)" };
+export const UA = { "User-Agent": "GlobeBrief/0.1 (student project)" };
 
 async function fetchText(url: string): Promise<string> {
   const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(15_000), cache: "no-store" });
@@ -17,31 +18,6 @@ async function fetchText(url: string): Promise<string> {
   return res.text();
 }
 
-/** 성공한 결과를 `ttl` 동안 쓰고, 실패하면 `retryAfter` 동안 같은 오류를 돌려줘 외부 서비스를 두드리지 않는다 */
-function cached<T>(ttl: number, retryAfter: number, load: () => Promise<T>) {
-  let hit: { at: number; value: T } | null = null;
-  let miss: { at: number; error: unknown } | null = null;
-  let inflight: Promise<T> | null = null;
-  return async (): Promise<T> => {
-    const now = Date.now();
-    if (hit && now - hit.at < ttl) return hit.value;
-    if (miss && now - miss.at < retryAfter) throw miss.error;
-    inflight ??= load()
-      .then((value) => {
-        hit = { at: Date.now(), value };
-        miss = null;
-        return value;
-      })
-      .catch((error) => {
-        miss = { at: Date.now(), error };
-        throw error;
-      })
-      .finally(() => {
-        inflight = null;
-      });
-    return inflight;
-  };
-}
 
 // ── 지진: USGS 규모 4.5 이상, 최근 7일 (10분마다) ─────────────────────────────
 export const EARTHQUAKE_FEED = { url: "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson", label: "규모 4.5 이상 · 최근 7일" };
