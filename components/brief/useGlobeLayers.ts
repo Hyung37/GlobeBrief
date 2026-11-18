@@ -24,8 +24,8 @@ function readStored(): LayerToggles {
   }
 }
 
-/** `subscriber`: 로그인한 구독자인지 (화면 판단 — 비행기 자료는 서버가 세션으로 다시 확인한다) */
-export function useGlobeLayers(active: boolean, subscriber: boolean) {
+/** `flightsAllowed`: 비행기 레이어를 열어 줄지 (lib/auth/plan.ts canSeeFlights — 구독자 전용이 켜져 있으면 서버가 다시 확인한다) */
+export function useGlobeLayers(active: boolean, flightsAllowed: boolean) {
   // 둘러보기 화면은 처음 그릴 때 보이지 않으므로, 저장된 값을 바로 읽어도 서버 화면과 어긋나지 않는다
   const [on, setOn] = useState<LayerToggles>(() => (typeof window === "undefined" ? DEFAULT : readStored()));
 
@@ -43,8 +43,8 @@ export function useGlobeLayers(active: boolean, subscriber: boolean) {
 
   const quakes = useLayer<EarthquakesResponse>(active && on.earthquakes, "/api/layers/earthquakes");
   const satellites = useLayer<SatellitesResponse>(active && on.satellites, "/api/layers/satellites");
-  // 구독자가 아니면 켜 둔 기록이 있어도 묻지 않는다 (잠금 표시만)
-  const flightsOn = active && on.flights && subscriber;
+  // 열려 있지 않으면(구독자 전용인데 구독자가 아님) 켜 둔 기록이 있어도 묻지 않는다 (잠금 표시만)
+  const flightsOn = active && on.flights && flightsAllowed;
   const flights = useLayer<FlightsResponse>(flightsOn, "/api/layers/flights");
   const flightItems = flights.data?.items;
   const flightList = useMemo<Flight[] | null>(() => (flightItems ? flightItems.map(fromTuple) : null), [flightItems]);
@@ -65,7 +65,7 @@ export function useGlobeLayers(active: boolean, subscriber: boolean) {
     return () => window.clearInterval(id);
   }, [flightsOn, reloadFlights, flightRefreshMs]);
 
-  return { on, toggle, quakes, satellites, flights, flightList, subscriber };
+  return { on, toggle, quakes, satellites, flights, flightList, flightsAllowed };
 }
 
 export interface LayerState<T> {

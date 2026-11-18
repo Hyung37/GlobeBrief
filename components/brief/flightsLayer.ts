@@ -1,11 +1,14 @@
 // 비행기 레이어 그리기: 수천 대를 하나의 InstancedMesh(같은 모양을 한 번에 그림)로 그리고,
 // 1초마다 예측 위치·진행 방향으로 각 기체의 위치·회전만 바꾼다. 비행기마다 3D 물체를 따로 만들면 화면이 멈춘다.
-import { DoubleSide, InstancedMesh, Matrix4, MeshBasicMaterial, Shape, ShapeGeometry, Sphere, Vector3 } from "three";
+import { DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, RingGeometry, Shape, ShapeGeometry, Sphere, Vector3, type Camera } from "three";
 import { projectFlight, type Flight } from "@/lib/layers/flights";
 
 /** 한 번에 그릴 수 있는 최대 비행기 수 (전 세계 떠 있는 비행기는 보통 5천~1만 대) */
 export const MAX_FLIGHTS = 20_000;
 const FLIGHT_COLOR = "#fbbf24";
+/** 마우스를 올린 비행기: 하늘색 고리 + 흰 기체, 이만큼 크게 */
+const HIGHLIGHT_COLOR = "#38bdf8";
+const HIGHLIGHT_SCALE = 1.9;
 
 /**
  * 위도·경도·높이(지구 반지름 = 1) → 지구본 좌표. three-globe와 같은 규칙(북극 +Y, 위도·경도 0 = +Z, 동경 90° = +X).
@@ -78,46 +81,127 @@ export function createFlightMesh(globeRadius: number): InstancedMesh {
   return mesh;
 }
 
+/**
+ * 비행기 레이어 한 묶음: 모든 비행기(InstancedMesh) + 마우스를 올린 비행기 강조(흰 기체 + 하늘색 고리).
+ * 지구본에는 묶음(group)을 넣고, 위치·강조는 아래 함수들로만 바꾼다.
+ */
+export interface FlightLayer {
+  group: Group;
+  mesh: InstancedMesh;
+  highlight: Group;
+}
+
+export function createFlightLayer(globeRadius: number): FlightLayer {
+  const mesh = createFlightMesh(globeRadius);
+  const highlight = new Group();
+  highlight.matrixAutoUpdate = false;
+  highlight.visible = false;
+  const plane = new Mesh(mesh.geometry, new MeshBasicMaterial({ color: "#ffffff", side: DoubleSide }));
+  plane.position.z = 0.02; // 원래 기체보다 살짝 위 — 같은 높이면 두 모양이 번갈아 깜빡인다
+  highlight.add(plane);
+  const ring = new Mesh(new RingGeometry(0.62, 0.78, 40), new MeshBasicMaterial({ color: HIGHLIGHT_COLOR, side: DoubleSide, transparent: true, opacity: 0.95 }));
+  ring.position.z = -0.01; // 기체 바로 아래
+  highlight.add(ring);
+  const group = new Group();
+  group.add(mesh, highlight);
+  return { group, mesh, highlight };
+}
+
 /** 비행기를 모두 숨긴다 (레이어를 끄거나 자료가 없을 때). 빈 위치 목록을 돌려준다 */
-export function clearFlightMesh(mesh: InstancedMesh): FlightPoint[] {
-  mesh.count = 0;
+export function clearFlightLayer(layer: FlightLayer): FlightPoint[] {
+  layer.mesh.count = 0;
+  layer.highlight.visible = false;
   return [];
 }
 
-export function disposeFlightMesh(mesh: InstancedMesh) {
-  mesh.geometry.dispose();
-  (mesh.material as MeshBasicMaterial).dispose();
-  mesh.dispose();
+export function disposeFlightLayer(layer: FlightLayer) {
+  layer.group.traverse((o) => {
+    if (o instanceof Mesh) {
+      o.geometry.dispose();
+      (o.material as MeshBasicMaterial).dispose();
+    }
+  });
+  layer.mesh.dispose();
 }
 
-/** 지금 보이는 비행기 위치 (누른 곳의 비행기를 찾는 데 쓴다) */
+/** 지금 그린 비행기 위치 (위도·경도 + 지구본 좌표 — 마우스 아래 비행기를 찾는 데 쓴다) */
 export interface FlightPoint {
   flight: Flight;
   lat: number;
   lng: number;
+  x: number;
+  y: number;
+  z: number;
+  /** 강조 모형을 같은 자세로 놓기 위한 진행 방향(도) */
+  trackDeg?: number;
 }
 
 const m = new Matrix4();
 const size = new Vector3();
 const basis = { up: new Vector3(), forward: new Vector3(), right: new Vector3() };
 
+function placeMatrix(lat: number, lng: number, trackDeg: number, x: number, y: number, z: number, scale: number) {
+  flightBasis(lat, lng, trackDeg, basis);
+  m.makeBasis(basis.right, basis.forward, basis.up);
+  size.setScalar(scale);
+  m.scale(size);
+  m.setPosition(x, y, z);
+  return m;
+}
+
 /** 1초마다: 예측 위치·방향으로 각 기체를 옮긴다. 그린 위치 목록을 돌려준다 */
 export function updateFlightMesh(mesh: InstancedMesh, flights: Flight[], nowSec: number, maxSec: number, scale: number, globeRadius: number): FlightPoint[] {
   const points: FlightPoint[] = [];
   const n = Math.min(flights.length, MAX_FLIGHTS);
-  size.setScalar(scale);
   for (let i = 0; i < n; i++) {
     const f = flights[i];
     const p = projectFlight(f, nowSec, maxSec);
     const c = globeXYZ(p.lat, p.lng, flightAltitude(f.altM), globeRadius);
-    flightBasis(p.lat, p.lng, f.trackDeg ?? 0, basis);
-    m.makeBasis(basis.right, basis.forward, basis.up);
-    m.scale(size);
-    m.setPosition(c.x, c.y, c.z);
-    mesh.setMatrixAt(i, m);
-    points.push({ flight: f, lat: p.lat, lng: p.lng });
+    const trackDeg = f.trackDeg ?? 0;
+    mesh.setMatrixAt(i, placeMatrix(p.lat, p.lng, trackDeg, c.x, c.y, c.z, scale));
+    points.push({ flight: f, lat: p.lat, lng: p.lng, x: c.x, y: c.y, z: c.z, trackDeg });
   }
   mesh.count = n;
   mesh.instanceMatrix.needsUpdate = true;
   return points;
+}
+
+/** 마우스를 올린 비행기 강조 (null이면 숨김). 기체보다 크게 그려 눈에 띄게 한다 */
+export function setFlightHighlight(layer: FlightLayer, point: FlightPoint | null, scale: number) {
+  const h = layer.highlight;
+  if (!point) {
+    h.visible = false;
+    return;
+  }
+  h.matrix.copy(placeMatrix(point.lat, point.lng, point.trackDeg ?? 0, point.x, point.y, point.z, scale * HIGHLIGHT_SCALE));
+  h.matrixWorldNeedsUpdate = true;
+  h.visible = true;
+}
+
+const sp = new Vector3();
+const cam = new Vector3();
+
+/**
+ * 마우스(화면 픽셀 mx, my) 아래 비행기: 화면에서 `maxPx` 안에 있는 가장 가까운 비행기.
+ * 비행기는 땅보다 떠 있어서 땅 위치로 찾으면 비스듬히 볼 때 어긋나므로, 실제로 그려진 화면 위치로 찾는다.
+ * 지구 뒤편(카메라에서 안 보이는 쪽) 비행기는 고르지 않는다.
+ */
+export function pickFlightOnScreen(points: FlightPoint[], camera: Camera, width: number, height: number, mx: number, my: number, maxPx: number): FlightPoint | null {
+  camera.getWorldPosition(cam);
+  let best: FlightPoint | null = null;
+  let bestD2 = maxPx * maxPx;
+  for (const p of points) {
+    // 지구 바깥을 향한 면이 카메라 쪽인지 (점의 법선 · 카메라 방향 > 0)
+    if (p.x * (cam.x - p.x) + p.y * (cam.y - p.y) + p.z * (cam.z - p.z) <= 0) continue;
+    sp.set(p.x, p.y, p.z).project(camera);
+    if (sp.z > 1) continue;
+    const sx = ((sp.x + 1) / 2) * width;
+    const sy = ((1 - sp.y) / 2) * height;
+    const d2 = (sx - mx) ** 2 + (sy - my) ** 2;
+    if (d2 <= bestD2) {
+      best = p;
+      bestD2 = d2;
+    }
+  }
+  return best;
 }

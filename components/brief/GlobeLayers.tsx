@@ -1,6 +1,6 @@
 "use client";
 // 둘러보기 화면의 재미 레이어 UI: 켜기/끄기 패널, 상태(출처·기준 시각·오류), 누른 항목 정보.
-// 비행기는 구독자 전용 — 구독자가 아니면 패널에 잠금 표시와 안내만 보인다(자료는 받지 않는다).
+// 비행기는 구독자 전용 스위치를 따른다(지금은 임시 해제) — 켜져 있고 구독자가 아니면 잠금 표시와 안내만 보인다(자료는 받지 않는다).
 import { useState } from "react";
 import Link from "next/link";
 import type { LayerPick } from "./BriefGlobe";
@@ -9,16 +9,18 @@ import type { EarthquakesResponse, SatellitesResponse } from "@/lib/layers/servi
 import type { FlightsResponse } from "@/lib/layers/flights-service";
 import { DAMAGE_MMI } from "@/lib/layers/earthquakes";
 import { PUBLIC_DATA_MODE } from "@/lib/public-config";
+import { FLIGHTS_SUBSCRIBERS_ONLY } from "@/lib/auth/plan";
 
 const when = (iso: string) => new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const every = (sec: number) => (sec >= 60 ? `${Math.round(sec / 60)}분` : `${sec}초`);
+/** 갱신 주기 글자: 분으로 나누어떨어질 때만 분(900 → 15분), 아니면 초(90 → 90초) */
+const every = (sec: number) => (sec >= 60 && sec % 60 === 0 ? `${sec / 60}분` : `${sec}초`);
 
-const LAYERS: { id: LayerId; title: string; detail: string; icon: string; subscriberOnly?: true }[] = [
+const LAYERS: { id: LayerId; title: string; detail: string; icon: string; subscriberOnly?: boolean }[] = [
   { id: "satellites", title: "위성 (실시간 위치)", detail: "국제우주정거장·한국 위성 등 3D 모형 · CelesTrak", icon: "🛰" },
   { id: "earthquakes", title: "지진 (최근 7일)", detail: "규모 4.5 이상 · 진앙과 피해 예상 범위 · USGS", icon: "🔴" },
-  { id: "flights", title: "비행기 (실시간 위치)", detail: "전 세계 하늘 위 비행기 · 진행 방향 표시 · OpenSky", icon: "✈", subscriberOnly: true },
+  { id: "flights", title: "비행기 (실시간 위치)", detail: "전 세계 하늘 위 비행기 · 진행 방향 표시 · OpenSky", icon: "✈", subscriberOnly: FLIGHTS_SUBSCRIBERS_ONLY },
 ];
 
 /** 구독자가 아닐 때 비행기 줄을 누르면 보이는 안내 */
@@ -46,14 +48,14 @@ export function LayerPanel({
   on,
   onToggle,
   onClose,
-  subscriber,
+  flightsAllowed,
   signedIn,
 }: {
   on: LayerToggles;
   onToggle(id: LayerId, v: boolean): void;
   onClose(): void;
-  /** 로그인한 구독자인지 (구독자 전용 줄의 잠금 표시) */
-  subscriber: boolean;
+  /** 비행기 레이어를 열어 줄지 (구독자 전용이 켜져 있고 구독자가 아니면 잠금 표시) */
+  flightsAllowed: boolean;
   signedIn: boolean;
 }) {
   const [notice, setNotice] = useState(false);
@@ -74,7 +76,7 @@ export function LayerPanel({
       </div>
       <ul className="space-y-1">
         {LAYERS.map((l) =>
-          l.subscriberOnly && !subscriber ? (
+          l.subscriberOnly && !flightsAllowed ? (
             <li key={l.id}>
               <button
                 type="button"
@@ -126,15 +128,15 @@ export function LayerStatus({
   quakes,
   satellites,
   flights,
-  subscriber,
+  flightsAllowed,
 }: {
   on: LayerToggles;
   quakes: LayerState<EarthquakesResponse>;
   satellites: LayerState<SatellitesResponse>;
   flights: LayerState<FlightsResponse>;
-  subscriber: boolean;
+  flightsAllowed: boolean;
 }) {
-  const showFlights = on.flights && subscriber;
+  const showFlights = on.flights && flightsAllowed;
   if (!on.earthquakes && !on.satellites && !showFlights) return null;
   return (
     <div data-rotation-control="" role="status" aria-label="레이어 상태" className="pointer-events-auto max-w-md space-y-1.5 rounded-2xl bg-space/75 px-4 py-3 ring-1 ring-white/15 backdrop-blur-md">

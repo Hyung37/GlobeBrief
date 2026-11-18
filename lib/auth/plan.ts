@@ -25,3 +25,16 @@ export function subscriberAccess(input: { mode: "demo" | "live"; signedIn: boole
 export function isSubscriber(user: { plan: Plan } | null | undefined): boolean {
   return user?.plan === "subscriber";
 }
+
+/**
+ * 비행기 레이어를 구독자 전용으로 할지.
+ * **2026-11-18 사용자 요청으로 임시 해제(false)**: 로그인하지 않아도(시연 모드 포함) 누구나 본다.
+ * true로 바꾸면 다시 구독자 전용 — 서버(/api/layers/flights)와 화면(잠금 표시)이 모두 이 값을 따른다.
+ * 해제해도 OpenSky 호출 수는 그대로다(서버가 정해진 주기로 한 번 받아 모두가 나눠 씀).
+ */
+export const FLIGHTS_SUBSCRIBERS_ONLY = false;
+
+/** 화면용: 이 사용자에게 비행기 레이어를 열어 줄지 (최종 판단은 서버) */
+export function canSeeFlights(user: { plan: Plan } | null | undefined, subscribersOnly = FLIGHTS_SUBSCRIBERS_ONLY): boolean {
+  return !subscribersOnly || isSubscriber(user);
+}

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FLIGHTS_SUBSCRIBERS_ONLY } from "../../lib/auth/plan";
 
 /** Header search (desktop: in the bar, mobile: under it). Picks the first hit with Enter. */
 async function searchCountry(page: Page, text: string) {
@@ -336,6 +337,7 @@ test.describe("globe explore mode (2026-11-16)", () => {
   });
 
   test("flights are subscriber-only: API refuses without a subscriber session, panel shows a lock and notice, no data is fetched", async ({ page, request }) => {
+    test.skip(!FLIGHTS_SUBSCRIBERS_ONLY, "구독자 전용 스위치 임시 해제 중 (lib/auth/plan.ts)");
     // 시연 모드에는 로그인·구독이 없으므로 서버가 항상 거절한다 (외부 호출 전에 거절 — 오프라인 오류가 아님)
     const res = await request.get("/api/layers/flights");
     expect(res.status()).toBe(403);
@@ -360,6 +362,27 @@ test.describe("globe explore mode (2026-11-16)", () => {
     await expect(panel.getByRole("note")).toContainText("시연 모드");
     await expect(page.getByRole("status", { name: "레이어 상태" })).toHaveCount(0);
     expect(asked).toEqual([]);
+  });
+
+  test("flights while the subscriber gate is lifted: anyone (no login) can turn it on; offline failure is shown, not faked", async ({ page, request }) => {
+    test.skip(FLIGHTS_SUBSCRIBERS_ONLY, "구독자 전용 스위치가 켜져 있음");
+    // 로그인 확인 없이 바로 자료를 부른다 (E2E는 LAYERS_OFFLINE=1이라 외부 호출 대신 503)
+    const res = await request.get("/api/layers/flights");
+    expect(res.status()).toBe(503);
+    expect((await res.json()).error.code).toBe("LAYERS_OFFLINE");
+
+    await page.goto("/?country=");
+    await enter(page).click();
+    await page.getByRole("button", { name: "지구본 레이어" }).click();
+    const panel = page.getByRole("group", { name: "지구본 레이어" });
+    await expect(panel.getByRole("button", { name: /구독자 전용/ })).toHaveCount(0);
+    const flights = panel.getByRole("checkbox", { name: /비행기/ });
+    await flights.check();
+    const status = page.getByRole("status", { name: "레이어 상태" });
+    await expect(status.getByText(/비행기 자료를 불러오지 못함/)).toBeVisible({ timeout: 15_000 });
+    await expect(status.getByText(/LAYERS_OFFLINE/).first()).toBeVisible();
+    await flights.uncheck();
+    await expect(status).toHaveCount(0);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSubscriber, parsePlan, subscriberAccess } from "@/lib/auth/plan";
+import { FLIGHTS_SUBSCRIBERS_ONLY, canSeeFlights, isSubscriber, parsePlan, subscriberAccess } from "@/lib/auth/plan";
 
 describe("parsePlan (요금제 칸 읽기)", () => {
   it("subscriber만 구독자, 나머지(빈 값·오타·다른 값)는 모두 free", () => {
@@ -31,6 +31,24 @@ describe("subscriberAccess (구독자 전용 자료 — 비행기)", () => {
     const r = subscriberAccess({ mode: "demo", signedIn: true, plan: "subscriber" });
     expect(r).toMatchObject({ ok: false, status: 403, code: "SUBSCRIBERS_ONLY" });
     if (!r.ok) expect(r.message).toContain("시연");
+  });
+});
+
+describe("canSeeFlights (비행기 레이어 열기 — 구독자 전용 스위치)", () => {
+  it("구독자 전용이면 로그인한 구독자만", () => {
+    expect(canSeeFlights({ plan: "subscriber" }, true)).toBe(true);
+    expect(canSeeFlights({ plan: "free" }, true)).toBe(false);
+    expect(canSeeFlights(null, true)).toBe(false);
+  });
+
+  it("스위치를 끄면 로그인 안 한 사람도 본다", () => {
+    expect(canSeeFlights(null, false)).toBe(true);
+    expect(canSeeFlights({ plan: "free" }, false)).toBe(true);
+  });
+
+  it("지금은 임시 해제 상태 (2026-11-18 사용자 요청) — 되돌릴 때 이 테스트도 바꾼다", () => {
+    expect(FLIGHTS_SUBSCRIBERS_ONLY).toBe(false);
+    expect(canSeeFlights(null)).toBe(true);
   });
 });
 

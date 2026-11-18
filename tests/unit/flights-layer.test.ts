@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Vector3 } from "three";
-import { flightAltitude, flightBasis, flightScale, globeXYZ } from "@/components/brief/flightsLayer";
+import { PerspectiveCamera, Vector3 } from "three";
+import { flightAltitude, flightBasis, flightScale, globeXYZ, pickFlightOnScreen } from "@/components/brief/flightsLayer";
 
 const v = (o: { x: number; y: number; z: number }) => new Vector3(o.x, o.y, o.z);
 
@@ -46,5 +46,38 @@ describe("표시 크기·높이", () => {
     expect(flightAltitude(12_000)).toBeGreaterThan(flightAltitude(3_000));
     expect(flightAltitude(null)).toBe(flightAltitude(10_000));
     expect(flightAltitude(0)).toBeGreaterThan(0.006);
+  });
+});
+
+describe("pickFlightOnScreen (마우스 아래 비행기 — 화면 픽셀 기준)", () => {
+  const W = 800;
+  const H = 600;
+  const camera = new PerspectiveCamera(50, W / H, 0.1, 5000);
+  camera.position.set(0, 0, 300); // 위도·경도 0 바로 위에서 지구 중심을 본다
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const flight = { id: "x", callsign: null, country: "", lat: 0, lng: 0, altM: null, speedMs: null, trackDeg: null, at: 0 };
+  const at = (lat: number, lng: number, id = "x") => {
+    const c = globeXYZ(lat, lng, 0.008, 100);
+    return { flight: { ...flight, id }, lat, lng, x: c.x, y: c.y, z: c.z };
+  };
+
+  it("커서 바로 아래(화면 가운데) 비행기를 고른다", () => {
+    expect(pickFlightOnScreen([at(0, 0)], camera, W, H, W / 2, H / 2, 12)?.flight.id).toBe("x");
+  });
+
+  it("허용 픽셀보다 멀면 null", () => {
+    expect(pickFlightOnScreen([at(0, 0)], camera, W, H, W / 2 + 40, H / 2, 12)).toBeNull();
+  });
+
+  it("여러 대면 화면에서 가장 가까운 것", () => {
+    const pts = [at(0, 0, "center"), at(0, 1.5, "east")];
+    const east = pickFlightOnScreen(pts, camera, W, H, W, H / 2, 10_000);
+    expect(pickFlightOnScreen(pts, camera, W, H, W / 2 + 1, H / 2, 12)?.flight.id).toBe("center");
+    expect(east?.flight.id).toBe("east");
+  });
+
+  it("지구 뒤편 비행기는 화면에 겹쳐 보여도 고르지 않는다", () => {
+    expect(pickFlightOnScreen([at(0, 180)], camera, W, H, W / 2, H / 2, 12)).toBeNull();
   });
 });

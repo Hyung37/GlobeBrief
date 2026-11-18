@@ -4,6 +4,7 @@ import {
   MAX_POSITION_AGE_SEC,
   OPENSKY_DAILY_CREDITS,
   creditsPerDay,
+  flightSummary,
   destination,
   fromTuple,
   nearestFlight,
@@ -119,5 +120,15 @@ describe("호출 주기와 OpenSky 하루 크레딧 (전 세계 1회 = 4크레�
     expect(FLIGHT_REFRESH_SEC.anonymous).toBe(900);
     expect(creditsPerDay(FLIGHT_REFRESH_SEC.account)).toBeLessThanOrEqual(OPENSKY_DAILY_CREDITS.account);
     expect(creditsPerDay(FLIGHT_REFRESH_SEC.anonymous)).toBeLessThanOrEqual(OPENSKY_DAILY_CREDITS.anonymous);
+  });
+});
+
+describe("flightSummary (마우스를 올렸을 때 말풍선)", () => {
+  const f: Flight = { id: "71c123", callsign: "KAL017", country: "Republic of Korea", lat: 0, lng: 0, altM: 10972.8, speedMs: 250, trackDeg: 0, at: NOW };
+  it("편명 · 고도 · 속도(km/h)", () => {
+    expect(flightSummary(f)).toBe("✈ KAL017 · 10,973m · 900km/h");
+  });
+  it("편명이 없으면 기체 번호, 모르는 값은 뺀다", () => {
+    expect(flightSummary({ ...f, callsign: null, altM: null, speedMs: null })).toBe("✈ 71c123");
   });
 });

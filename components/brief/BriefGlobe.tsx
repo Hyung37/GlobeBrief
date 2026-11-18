@@ -10,9 +10,18 @@ import { focusAltitude, homeAltitude } from "@/lib/globe/zoom";
 import { sharpDayTexture, webglRendererName } from "@/lib/globe/texture";
 import { circleRing, epicenterSize, type QuakeWithZone } from "@/lib/layers/earthquakes";
 import { displayAltitude, isKoreanSatellite, satelliteModel, satPosition, type SatPosition } from "@/lib/layers/satellites";
-import { nearestFlight, type Flight } from "@/lib/layers/flights";
+import { flightSummary, type Flight } from "@/lib/layers/flights";
 import { buildSatelliteModel } from "./satelliteModels";
-import { clearFlightMesh, createFlightMesh, disposeFlightMesh, flightScale, updateFlightMesh, type FlightPoint } from "./flightsLayer";
+import {
+  clearFlightLayer,
+  createFlightLayer,
+  disposeFlightLayer,
+  flightScale,
+  pickFlightOnScreen,
+  setFlightHighlight,
+  updateFlightMesh,
+  type FlightPoint,
+} from "./flightsLayer";
 
 type CountryFeature = Feature<Geometry, { name: string }> & { code: string | null };
 /** 지진 피해 범위 원 (나라 다각형과 같은 층에 그린다) */
@@ -142,6 +151,9 @@ const ALT = { epicenter: 0.0008, country: 0.0015, selectedLow: 0.002, zone: 0.00
 const cloudOpacity = (cameraAlt: number) => Math.max(0, Math.min(CLOUD_OPACITY, (cameraAlt - 0.35) / 1.4));
 /** 다각형 면을 나누는 간격(도). 촘촘해야 낮게 붙인 면이 둥근 지구 표면 아래로 파고들지 않는다 (기본 5°) */
 const CAP_RESOLUTION = 2;
+/** 마우스와 비행기 사이 화면 거리(픽셀)가 이 안이면 그 비행기를 강조·선택한다. 손가락으로 누를 때는 더 넉넉하게 */
+const HOVER_PX = 14;
+const TAP_PX = 24;
 
 function loadTexture(url: string): Promise<Texture> {
   return new Promise((resolve, reject) => new TextureLoader().load(url, resolve, undefined, reject));
@@ -449,14 +461,30 @@ export default function BriefGlobe({
   );
   const pointRadius = useCallback((d: object) => epicenterSize((d as QuakeWithZone).mag) * epicenterScale, [epicenterScale]);
   const onPolygonHover = useCallback((f: object | null) => setHover(f && !isZone(f) ? (f as CountryFeature).code : null), []);
+  // ── 비행기 고르기: 누른 곳(화면 픽셀) 가까이에 비행기가 있으면 그 아래 나라보다 비행기를 먼저 고른다 ──
+  const flightPoints = useRef<FlightPoint[]>([]);
+  const pickFlightAt = useCallback(
+    (ev: MouseEvent | undefined, maxPx = HOVER_PX) => {
+      const g = ref.current;
+      const el = box.current;
+      if (!ev || !g || !el || !flightPoints.current.length) return false;
+      const r = el.getBoundingClientRect();
+      const hit = pickFlightOnScreen(flightPoints.current, g.camera(), r.width, r.height, ev.clientX - r.left, ev.clientY - r.top, maxPx);
+      if (hit) onLayerPick?.({ kind: "flight", flight: hit.flight, position: { lat: hit.lat, lng: hit.lng } });
+      return !!hit;
+    },
+    [onLayerPick],
+  );
   const onPolygonClick = useCallback(
-    (f: object) => {
+    (f: object, ev?: MouseEvent) => {
+      if (pickFlightAt(ev)) return;
       if (isZone(f)) return onLayerPick?.({ kind: "quake", quake: f.quake });
       const code = (f as CountryFeature).code;
       if (code) onSelect(code);
     },
-    [onLayerPick, onSelect],
+    [onLayerPick, onSelect, pickFlightAt],
   );
+  const onGlobeClick = useCallback((_at: object, ev?: MouseEvent) => void pickFlightAt(ev), [pickFlightAt]);
   const onPointClick = useCallback((d: object) => onLayerPick?.({ kind: "quake", quake: d as QuakeWithZone }), [onLayerPick]);
   const onObjectClick = useCallback(
     (d: object) => {
@@ -471,34 +499,96 @@ export default function BriefGlobe({
   );
 
   // ── 비행기: 하나의 InstancedMesh를 계속 쓰고, 1초마다 예측 위치·방향만 바꾼다 (React 다시 그리기 없음) ──
-  const flightMesh = useMemo(() => createFlightMesh(100), []);
-  useEffect(() => () => disposeFlightMesh(flightMesh), [flightMesh]);
-  const flightPoints = useRef<FlightPoint[]>([]);
+  const flightLayer = useMemo(() => createFlightLayer(100), []);
+  useEffect(() => () => disposeFlightLayer(flightLayer), [flightLayer]);
   const flightList = flights?.list;
   const flightMaxSec = flights?.maxSec ?? 0;
   const planeScale = flightScale(povAlt);
+
+  // 마우스를 올린 비행기: 강조(흰 기체 + 하늘색 고리) + 커서 옆 말풍선 + 손가락 커서. DOM을 직접 바꿔 다시 그리기 없음
+  const hoveredFlight = useRef<FlightPoint | null>(null);
+  const tooltip = useRef<HTMLDivElement>(null);
+  const showHover = useCallback(
+    (p: FlightPoint | null, mx?: number, my?: number) => {
+      hoveredFlight.current = p;
+      setFlightHighlight(flightLayer, p, planeScale);
+      const el = box.current;
+      const tip = tooltip.current;
+      if (el) {
+        el.style.cursor = p ? "pointer" : "";
+        // 비행기 말풍선과 겹치지 않게 그 아래 나라 이름 말풍선(지구본 라이브러리 툴팁)을 숨긴다.
+        // 라이브러리가 display를 직접 바꾸므로 건드리지 않는 visibility로 숨긴다
+        const countryTip = el.querySelector<HTMLElement>(".float-tooltip-kap");
+        if (countryTip) countryTip.style.visibility = p ? "hidden" : "";
+      }
+      if (!tip) return;
+      if (!p) {
+        tip.style.display = "none";
+        return;
+      }
+      tip.textContent = flightSummary(p.flight);
+      if (mx != null && my != null) tip.style.transform = `translate(${Math.round(mx + 14)}px, ${Math.round(my + 16)}px)`;
+      tip.style.display = "block";
+    },
+    [flightLayer, planeScale],
+  );
+
   useEffect(() => {
     if (!flightList?.length) {
-      flightPoints.current = clearFlightMesh(flightMesh);
+      flightPoints.current = clearFlightLayer(flightLayer);
+      showHover(null);
       return;
     }
     const radius = ref.current?.getGlobeRadius() ?? 100;
     const tick = () => {
-      flightPoints.current = updateFlightMesh(flightMesh, flightList, Date.now() / 1000, flightMaxSec, planeScale, radius);
+      flightPoints.current = updateFlightMesh(flightLayer.mesh, flightList, Date.now() / 1000, flightMaxSec, planeScale, radius);
+      // 강조한 비행기도 같이 옮긴다 (말풍선은 그대로)
+      const h = hoveredFlight.current;
+      if (h) showHover(flightPoints.current.find((p) => p.flight.id === h.flight.id) ?? null);
     };
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [flightMesh, flightList, flightMaxSec, planeScale]);
-  const flightObject = useCallback(() => flightMesh, [flightMesh]);
-  /** 누른 곳에서 가장 가까운 비행기 (확대할수록 좁은 범위에서 찾는다) */
-  const onCustomLayerClick = useCallback(
-    (_obj: object, _ev: MouseEvent, at: { lat: number; lng: number }) => {
-      const hit = nearestFlight(flightPoints.current, at.lat, at.lng, Math.max(15, povAlt * 120));
-      if (hit) onLayerPick?.({ kind: "flight", flight: hit.flight, position: { lat: hit.lat, lng: hit.lng } });
-    },
-    [onLayerPick, povAlt],
-  );
+  }, [flightLayer, flightList, flightMaxSec, planeScale, showHover]);
+
+  // 마우스 이동: 한 화면(프레임)에 한 번만 찾는다. 드래그 중(버튼 누름)에는 찾지 않는다
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !flightList?.length) return;
+    let raf = 0;
+    let last: PointerEvent | null = null;
+    const run = () => {
+      raf = 0;
+      const e = last;
+      const g = ref.current;
+      if (!e || !g) return;
+      // 드래그 중·터치·이름표(말풍선) 위에서는 강조하지 않는다 — 이름표가 클릭을 가져가므로 강조와 클릭이 어긋나지 않게
+      if (e.buttons || e.pointerType === "touch" || !(e.target instanceof HTMLCanvasElement)) return showHover(null);
+      const r = el.getBoundingClientRect();
+      const mx = e.clientX - r.left;
+      const my = e.clientY - r.top;
+      showHover(pickFlightOnScreen(flightPoints.current, g.camera(), r.width, r.height, mx, my, HOVER_PX), mx, my);
+    };
+    const move = (e: PointerEvent) => {
+      last = e;
+      if (!raf) raf = requestAnimationFrame(run);
+    };
+    const leave = () => {
+      last = null;
+      showHover(null);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerleave", leave);
+    return () => {
+      cancelAnimationFrame(raf);
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerleave", leave);
+      showHover(null);
+    };
+  }, [flightList, showHover]);
+
+  const flightObject = useCallback(() => flightLayer.group, [flightLayer]);
+  const onCustomLayerClick = useCallback((_obj: object, ev: MouseEvent) => void pickFlightAt(ev, TAP_PX), [pickFlightAt]);
 
   // 이름표: 점은 나라 중심에, 글상자는 점 바로 위 가운데에 붙인다
   const labelData = useMemo(
@@ -596,10 +686,18 @@ export default function BriefGlobe({
           customLayerData={flightList?.length ? FLIGHT_LAYER : NO_LAYER}
           customThreeObject={flightObject}
           onCustomLayerClick={onCustomLayerClick}
+          onGlobeClick={onGlobeClick}
           onZoom={onZoom}
           onGlobeReady={onReady}
         />
       )}
+      {/* 마우스를 올린 비행기 말풍선 (위치·글자는 showHover가 직접 바꾼다) */}
+      <div
+        ref={tooltip}
+        aria-hidden
+        style={{ display: "none" }}
+        className="pointer-events-none absolute left-0 top-0 z-10 whitespace-nowrap rounded-lg bg-[rgba(2,6,23,.9)] px-2.5 py-1 text-xs font-semibold text-white shadow-lg ring-1 ring-sky-400/70"
+      />
     </div>
   );
 }

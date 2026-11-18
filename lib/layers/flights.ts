@@ -102,6 +102,14 @@ export function projectFlight(f: Flight, nowSec: number, maxSec: number): { lat:
   return destination(f.lat, f.lng, f.trackDeg, (f.speedMs * dt) / 1000);
 }
 
+/** 한 줄 요약 (마우스를 올렸을 때 말풍선): "✈ KAL017 · 10,973m · 900km/h" */
+export function flightSummary(f: Flight): string {
+  const parts = [`✈ ${f.callsign ?? f.id}`];
+  if (f.altM != null) parts.push(`${Math.round(f.altM).toLocaleString("ko-KR")}m`);
+  if (f.speedMs != null) parts.push(`${Math.round(f.speedMs * 3.6).toLocaleString("ko-KR")}km/h`);
+  return parts.join(" · ");
+}
+
 /** 누른 지점에서 `maxKm` 안의 가장 가까운 비행기 */
 export function nearestFlight<T extends { lat: number; lng: number }>(points: T[], lat: number, lng: number, maxKm: number): T | null {
   let best: T | null = null;
