@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { setInterest, toast, useAccount } from "@/lib/client/account";
-import { ApiClientError } from "@/lib/client/api";
+import { useApp } from "../providers/AppProvider";
 
 /** 받침에 맞는 조사: 삼성전자를 · 애플을. 한글이 아니면 "을(를)" */
 function objectParticle(word: string) {
@@ -23,27 +23,35 @@ interface Props {
 }
 
 export function StarButton({ kind, target, name, variant = "icon", className = "" }: Props) {
+  const { t, errorText } = useApp();
   const acc = useAccount();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const on = kind === "country" ? acc.hasCountry(target) : acc.hasStock(target);
-  const what = kind === "country" ? "관심 국가" : "관심 종목";
+  const what = kind === "country" ? t("관심 국가", "Watchlist") : t("관심 종목", "Watchlist");
+  const list = kind === "country" ? "watched countries" : "watched stocks";
+  const label = on ? t(`${name} ${what} 해제`, `Remove ${name} from ${list}`) : t(`${name} ${what} 등록`, `Add ${name} to ${list}`);
+  const title = on ? t(`${what} 해제`, `Remove from ${list}`) : t(`${what} 등록`, `Add to ${list}`);
 
   const click = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     if (acc.status === "loading" || busy) return;
     if (!acc.signedIn) {
-      toast(`${what} 등록은 로그인 후 사용할 수 있습니다`);
+      toast(t(`${what} 등록은 로그인 후 사용할 수 있습니다`, `Log in to add ${list}`));
       router.push(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
       return;
     }
     setBusy(true);
     try {
       await setInterest(kind, target, !on);
-      toast(on ? `${objectParticle(name)} ${what}에서 뺐습니다` : `${objectParticle(name)} ${what}에 추가했습니다`);
+      toast(
+        on
+          ? t(`${objectParticle(name)} ${what}에서 뺐습니다`, `Removed ${name} from ${list}`)
+          : t(`${objectParticle(name)} ${what}에 추가했습니다`, `Added ${name} to ${list}`),
+      );
     } catch (err) {
-      toast(err instanceof ApiClientError ? err.message : "저장하지 못했습니다");
+      toast(errorText(err, "저장하지 못했습니다", "Couldn't save."));
     } finally {
       setBusy(false);
     }
@@ -62,7 +70,7 @@ export function StarButton({ kind, target, name, variant = "icon", className = "
       onClick={click}
       disabled={busy}
       aria-pressed={on}
-      aria-label={`${name} ${what} ${on ? "해제" : "등록"}`}
+      aria-label={label}
       className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ring-1 transition disabled:opacity-60 ${
         on ? "bg-amber-50 text-amber-600 ring-amber-300" : "bg-white text-ink-2 ring-line hover:text-amber-600 hover:ring-amber-300"
       } ${className}`}
@@ -81,8 +89,8 @@ export function StarButton({ kind, target, name, variant = "icon", className = "
       onClick={click}
       disabled={busy}
       aria-pressed={on}
-      aria-label={`${name} ${what} ${on ? "해제" : "등록"}`}
-      title={on ? `${what} 해제` : `${what} 등록`}
+      aria-label={label}
+      title={title}
       className={`grid h-8 w-8 shrink-0 place-items-center rounded-full transition disabled:opacity-60 ${
         on ? "text-amber-500 hover:bg-amber-50" : "text-muted hover:bg-soft hover:text-amber-500"
       } ${className}`}

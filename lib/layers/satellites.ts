@@ -1,5 +1,7 @@
 // 위성 레이어: CelesTrak 궤도 자료(TLE) 읽기, 한국어 이름, 실시간 위치 계산(satellite.js, 브라우저·서버 공용).
 import { degreesLat, degreesLong, eciToGeodetic, gstime, propagate, twoline2satrec, type SatRec } from "satellite.js";
+import type { Lang } from "../contracts/ai";
+import { translator, type Translate } from "../i18n";
 
 export interface TleRecord {
   name: string;
@@ -74,13 +76,13 @@ export function displayAltitude(altKm: number): number {
   return knee + (MAX_DISPLAY_ALTITUDE - knee) * (extra / (extra + 1));
 }
 
-const KNOWN: [RegExp, (m: RegExpMatchArray) => string][] = [
-  [/^ISS\b/, () => "국제우주정거장"],
-  [/^CSS\b/, () => "톈궁 우주정거장"],
-  [/^HST$/, () => "허블 우주망원경"],
-  [/^GEO-KOMPSAT-(\w+)/, (m) => `천리안 ${m[1]}호`],
-  [/^ARIRANG-(\w+)/, (m) => `아리랑 ${m[1]}호`],
-  [/^KOMPSAT-(\w+)/, (m) => `아리랑 ${m[1]}호`],
+const KNOWN: [RegExp, (m: RegExpMatchArray, t: Translate) => string][] = [
+  [/^ISS\b/, (_m, t) => t("국제우주정거장", "International Space Station")],
+  [/^CSS\b/, (_m, t) => t("톈궁 우주정거장", "Tiangong space station")],
+  [/^HST$/, (_m, t) => t("허블 우주망원경", "Hubble Space Telescope")],
+  [/^GEO-KOMPSAT-(\w+)/, (m, t) => t(`천리안 ${m[1]}호`, `Chollian ${m[1]}`)],
+  [/^ARIRANG-(\w+)/, (m, t) => t(`아리랑 ${m[1]}호`, `Arirang ${m[1]}`)],
+  [/^KOMPSAT-(\w+)/, (m, t) => t(`아리랑 ${m[1]}호`, `Arirang ${m[1]}`)],
 ];
 
 /** 지구본에 그릴 3D 모형 종류 (실제 위성 모양을 본뜬 단순 모형) */
@@ -98,11 +100,21 @@ export function satelliteModel(name: string): SatelliteModel {
 /** 한국 위성(아리랑·천리안) — 지구본에서 주황 빛으로 구분 */
 export const isKoreanSatellite = (name: string) => /KOMPSAT|^ARIRANG/.test(name);
 
-/** 화면에 쓸 한국어 이름. 모르는 위성은 원래 이름 */
-export function satelliteLabel(name: string): string {
+/** 화면에 쓸 이름 (표시 언어). 모르는 위성은 원래 이름 */
+export function satelliteLabel(name: string, lang: Lang = "ko"): string {
+  const t = translator(lang);
   for (const [re, fmt] of KNOWN) {
     const m = name.match(re);
-    if (m) return fmt(m);
+    if (m) return fmt(m, t);
   }
   return name;
 }
+
+/** 서버가 보낸 위성 묶음 이름(lib/layers/service.ts SATELLITE_QUERIES, 한국어) → 표시 언어 */
+const GROUP_EN: Record<string, string> = {
+  국제우주정거장: "International Space Station",
+  "톈궁 우주정거장": "Tiangong space station",
+  "허블 우주망원경": "Hubble Space Telescope",
+  "한국 위성(아리랑·천리안)": "Korean satellites (Arirang, Chollian)",
+};
+export const satelliteGroupLabel = (group: string, lang: Lang) => (lang === "en" ? (GROUP_EN[group] ?? group) : group);

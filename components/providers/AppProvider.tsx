@@ -6,6 +6,7 @@ import { PUBLIC_DATA_MODE } from "@/lib/public-config";
 import { previewPersonalClient, livePersonalClient, type PersonalClient } from "@/lib/client/personal";
 import { ApiClientError } from "@/lib/client/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { errorText as errorTextFor, translator, type Translate } from "@/lib/i18n";
 
 interface AppState {
   mode: "demo" | "live";
@@ -17,11 +18,33 @@ interface AppState {
   signedIn: boolean | null;
   unread: number;
   refreshUnread(): void;
+  /** 표시 언어로 문장 고르기: t("관심", "Watchlist") */
+  t: Translate;
+  /** 오류를 표시 언어 문장으로 (lib/i18n.ts errorText) */
+  errorText(e: unknown, fallbackKo: string, fallbackEn: string): string;
 }
 
 const Ctx = createContext<AppState | null>(null);
 
 const POLL_MS = 60_000;
+
+/** 이 브라우저에서 고른 표시 언어. 로그인 전에도 언어가 유지되게 하는 편의 기능일 뿐, 로그인하면 계정 설정이 우선한다 */
+const LANG_KEY = "globebrief.lang";
+function storedLang(): Lang | null {
+  try {
+    const v = window.localStorage.getItem(LANG_KEY);
+    return v === "ko" || v === "en" ? v : null;
+  } catch {
+    return null;
+  }
+}
+function storeLang(l: Lang) {
+  try {
+    window.localStorage.setItem(LANG_KEY, l);
+  } catch {
+    // 저장소를 못 쓰면 이번 방문 동안만 적용
+  }
+}
 
 /**
  * Logged-out visitors have no Supabase session cookie, so skip /api/me/preferences (it would
@@ -47,6 +70,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    const remembered = storedLang();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount
+    if (remembered) setPrefsState((cur) => ({ ...cur, display_language: remembered }));
     hasBrowserSession(mode)
       .then((maybeSignedIn) => {
         if (!maybeSignedIn) {
@@ -59,6 +85,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!p) return;
         if (cancelled) return;
         setPrefsState(p);
+        storeLang(p.display_language);
         setSignedIn(true);
       })
       .catch((e) => {
@@ -95,14 +122,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setPrefs = useCallback(
     async (p: Partial<Preferences>) => {
       setPrefsState((cur) => ({ ...cur, ...p }));
+      if (p.display_language) storeLang(p.display_language);
       if (signedIn) setPrefsState(await personal.updatePreferences(p));
     },
     [personal, signedIn],
   );
 
+  const lang = prefs.display_language;
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
   const value = useMemo<AppState>(
-    () => ({ mode, personal, lang: prefs.display_language, timezone: prefs.timezone, setPrefs, signedIn, unread, refreshUnread }),
-    [mode, personal, prefs, setPrefs, signedIn, unread, refreshUnread],
+    () => ({
+      mode,
+      personal,
+      lang,
+      timezone: prefs.timezone,
+      setPrefs,
+      signedIn,
+      unread,
+      refreshUnread,
+      t: translator(lang),
+      errorText: (e, ko, en) => errorTextFor(e, lang, { ko, en }),
+    }),
+    [mode, personal, lang, prefs.timezone, setPrefs, signedIn, unread, refreshUnread],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -1,14 +1,20 @@
 import type { ReactNode } from "react";
 import { POLICY_VERSION } from "@/lib/legal/policy";
+import { EffectiveDate, KoreanOnlyNotice } from "./LegalNotice";
 
-/** 약관·처리방침·출처 화면 공통 틀 (읽기 쉬운 폭, 조항 제목, 표) */
-export function LegalPage({ title, children, dated = true }: { title: string; children: ReactNode; dated?: boolean }) {
+/**
+ * 약관·처리방침·출처 화면 공통 틀 (읽기 쉬운 폭, 조항 제목, 표).
+ * 약관·처리방침 본문은 한국어로만 둔다 — 영어 화면에는 "한국어판이 기준" 안내를 띄운다.
+ * 표시 언어로 번역된 화면(출처·오픈소스)은 `koreanOnly={false}`.
+ */
+export function LegalPage({ title, children, dated = true, koreanOnly = true }: { title: string; children: ReactNode; dated?: boolean; koreanOnly?: boolean }) {
   return (
     <article className="mx-auto flex max-w-3xl flex-col gap-6 rounded-2xl bg-white p-5 text-sm leading-relaxed shadow-[var(--shadow-card)] sm:p-8">
       <header>
         <h1 className="text-2xl font-extrabold tracking-tight">{title}</h1>
-        {dated && <p className="mt-1 text-xs text-muted">시행일 {POLICY_VERSION}</p>}
+        {dated && <EffectiveDate version={POLICY_VERSION} />}
       </header>
+      {koreanOnly && <KoreanOnlyNotice />}
       {children}
     </article>
   );

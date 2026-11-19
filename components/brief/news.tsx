@@ -7,7 +7,7 @@ import { CATEGORIES, type ArticleCard, type Category } from "@/lib/contracts/dom
 import { useApi } from "@/lib/client/hooks";
 import { relativeTime } from "@/lib/client/format";
 import { useApp } from "../providers/AppProvider";
-import { CATEGORY_LABEL, Meta } from "../shared/ui";
+import { categoryLabel, Meta } from "../shared/ui";
 import { Pending } from "./market";
 
 export function useNews(params: { country?: string | null; category?: Category | null; limit?: number } | null) {
@@ -25,9 +25,10 @@ export function useNews(params: { country?: string | null; category?: Category |
 export const articleTitle = (a: ArticleCard, lang: "ko" | "en") => a.translated_title[lang] ?? a.title;
 
 /** 분야 칩 (전체 + 분야). 누르면 목록을 그 분야로 거른다 */
-export function CategoryChips({ value, onChange, label = "뉴스 분야" }: { value: Category | null; onChange(c: Category | null): void; label?: string }) {
+export function CategoryChips({ value, onChange, label }: { value: Category | null; onChange(c: Category | null): void; label?: string }) {
+  const { t, lang } = useApp();
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+    <div role="group" aria-label={label ?? t("뉴스 분야", "News categories")} className="flex flex-wrap gap-1.5">
       {[null, ...CATEGORIES].map((c) => (
         <button
           key={c ?? "all"}
@@ -35,7 +36,7 @@ export function CategoryChips({ value, onChange, label = "뉴스 분야" }: { va
           onClick={() => onChange(c)}
           className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${value === c ? "bg-accent text-white" : "bg-soft text-ink-2 hover:bg-accent-soft"}`}
         >
-          {c ? CATEGORY_LABEL[c] : "전체"}
+          {c ? categoryLabel(c, lang) : t("전체", "All")}
         </button>
       ))}
     </div>
@@ -44,8 +45,8 @@ export function CategoryChips({ value, onChange, label = "뉴스 분야" }: { va
 
 /** 짧은 기사 목록: 제목 · 출처 · 시각 (발행 시각이 없으면 수집 시각이라고 밝힌다) */
 export function NewsMiniList({ items, empty }: { items: ArticleCard[]; empty: string }) {
-  const { lang } = useApp();
-  if (!items.length) return <Pending title="뉴스 준비 중">{empty}</Pending>;
+  const { t, lang } = useApp();
+  if (!items.length) return <Pending title={t("뉴스 준비 중", "News coming soon")}>{empty}</Pending>;
   return (
     <ul className="divide-y divide-line">
       {items.map((a) => (
@@ -56,9 +57,11 @@ export function NewsMiniList({ items, empty }: { items: ArticleCard[]; empty: st
               nowrap
               className="mt-1 text-xs text-muted"
               items={[
-                a.is_synthetic ? "예시 기사" : a.source,
-                a.published_at ? relativeTime(a.published_at, lang) : `수집 ${relativeTime(a.first_seen_at, lang)}`,
-                a.category && CATEGORY_LABEL[a.category],
+                a.is_synthetic ? t("예시 기사", "Sample article") : a.source,
+                a.published_at
+                  ? relativeTime(a.published_at, lang)
+                  : t(`수집 ${relativeTime(a.first_seen_at, lang)}`, `Collected ${relativeTime(a.first_seen_at, lang)}`),
+                a.category && categoryLabel(a.category, lang),
               ]}
             />
           </Link>
@@ -69,13 +72,14 @@ export function NewsMiniList({ items, empty }: { items: ArticleCard[]; empty: st
 }
 
 export function NewsListState({ items, error, onRetry, empty }: { items: ArticleCard[] | null; error: { message: string; retryable: boolean } | null; onRetry(): void; empty: string }) {
+  const { t, errorText } = useApp();
   if (error)
     return (
       <div className="rounded-xl bg-bad-soft p-3 text-sm text-bad">
-        뉴스를 불러오지 못했습니다: {error.message}
+        {t(`뉴스를 불러오지 못했습니다: ${error.message}`, `Couldn't load news. ${errorText(error, error.message, "Please try again.")}`)}
         {error.retryable && (
           <button onClick={onRetry} className="ml-2 font-bold underline">
-            다시 시도
+            {t("다시 시도", "Try again")}
           </button>
         )}
       </div>
@@ -93,7 +97,7 @@ export function NewsListState({ items, error, onRetry, empty }: { items: Article
 
 /** 지구본 아래 "글로벌 이슈" 띠: 최신 기사를 ‹ › 로 넘겨 본다 */
 export function IssueTicker({ items }: { items: ArticleCard[] | null }) {
-  const { lang } = useApp();
+  const { t, lang } = useApp();
   const [i, setI] = useState(0);
   const n = items?.length ?? 0;
   const cur = n ? items![i % n] : null;
@@ -105,22 +109,22 @@ export function IssueTicker({ items }: { items: ArticleCard[] | null }) {
           <path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5Z" />
         </svg>
       </span>
-      <span className="shrink-0 font-bold">글로벌 이슈</span>
+      <span className="shrink-0 font-bold">{t("글로벌 이슈", "Global issues")}</span>
       {cur ? (
         <Link href={`/news/${encodeURIComponent(cur.id)}`} className="min-w-0 flex-1 truncate text-white/80 hover:text-white hover:underline">
-          {cur.is_synthetic && <span className="mr-1.5 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold">예시</span>}
+          {cur.is_synthetic && <span className="mr-1.5 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold">{t("예시", "Sample")}</span>}
           {articleTitle(cur, lang)}
         </Link>
       ) : (
-        <span className="min-w-0 flex-1 truncate text-white/70">{items ? "준비 중입니다" : "불러오는 중…"}</span>
+        <span className="min-w-0 flex-1 truncate text-white/70">{items ? t("준비 중입니다", "Coming soon") : t("불러오는 중…", "Loading…")}</span>
       )}
       {n > 1 && (
         <span className="hidden shrink-0 items-center gap-1 text-xs text-white/60 sm:flex">
-          <button onClick={() => step(-1)} aria-label="이전 이슈" className="grid h-6 w-6 place-items-center rounded-full hover:bg-white/15">
+          <button onClick={() => step(-1)} aria-label={t("이전 이슈", "Previous issue")} className="grid h-6 w-6 place-items-center rounded-full hover:bg-white/15">
             ‹
           </button>
           {(i % n) + 1} / {n}
-          <button onClick={() => step(1)} aria-label="다음 이슈" className="grid h-6 w-6 place-items-center rounded-full hover:bg-white/15">
+          <button onClick={() => step(1)} aria-label={t("다음 이슈", "Next issue")} className="grid h-6 w-6 place-items-center rounded-full hover:bg-white/15">
             ›
           </button>
         </span>

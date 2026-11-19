@@ -1,8 +1,9 @@
 import type { Lang } from "../contracts/ai";
+import { localeOf } from "../i18n";
 
 export function formatDateTime(iso: string | null | undefined, tz: string, lang: Lang): string {
   if (!iso) return lang === "ko" ? "알 수 없음" : "unknown";
-  return new Intl.DateTimeFormat(lang === "ko" ? "ko-KR" : "en-US", {
+  return new Intl.DateTimeFormat(localeOf(lang), {
     timeZone: tz,
     year: "numeric",
     month: "short",
@@ -24,21 +25,31 @@ export function relativeTime(iso: string | null | undefined, lang: Lang, now = D
 }
 
 export function formatPrice(v: number, currency: string, lang: Lang): string {
-  return new Intl.NumberFormat(lang === "ko" ? "ko-KR" : "en-US", {
+  return new Intl.NumberFormat(localeOf(lang), {
     style: "currency",
     currency,
     maximumFractionDigits: currency === "USD" ? 2 : 0,
   }).format(v);
 }
 
+/** 언어 이름을 그 언어 자체로 (언어 고르기 메뉴용) */
 export const LANG_LABEL: Record<Lang, string> = { ko: "한국어", en: "English" };
 
-/** Market data providers by their stored id (docs/DATA_SOURCES.md). Unknown ids are shown as-is. */
-const PROVIDER_LABEL: Record<string, string> = {
-  krx: "KRX Open API",
-  alphavantage: "Alpha Vantage",
-  "demo-synthetic": "시연용 가상 값",
+/** 언어 이름을 표시 언어로 (영어 화면은 "Korean"). 한국어 화면은 기존 표기(LANG_LABEL)를 그대로 쓴다 */
+const LANG_NAME: Record<Lang, Record<Lang, string>> = {
+  ko: LANG_LABEL,
+  en: { ko: "Korean", en: "English" },
 };
-export function providerLabel(id: string): string {
-  return PROVIDER_LABEL[id] ?? id;
+export function langName(l: Lang, lang: Lang = "ko"): string {
+  return LANG_NAME[lang][l];
+}
+
+/** Market data providers by their stored id (docs/DATA_SOURCES.md). Unknown ids are shown as-is. */
+const PROVIDER_LABEL: Record<string, { ko: string; en: string }> = {
+  krx: { ko: "KRX Open API", en: "KRX Open API" },
+  alphavantage: { ko: "Alpha Vantage", en: "Alpha Vantage" },
+  "demo-synthetic": { ko: "시연용 가상 값", en: "Synthetic demo values" },
+};
+export function providerLabel(id: string, lang: Lang = "ko"): string {
+  return PROVIDER_LABEL[id]?.[lang] ?? id;
 }

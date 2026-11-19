@@ -13,11 +13,11 @@ const avKey = () => process.env.ALPHA_VANTAGE_API_KEY?.trim() ?? "";
 
 /** 한국·미국 대표 지수와 환율 — 일정표의 예측 대상 4종목 + 원/달러 */
 export const BENCHMARKS: QuoteDef[] = [
-  { id: "KOSPI", kind: "index", country: "KR", market: "KOSPI", code: "KOSPI", label: "코스피", currency: "PT" },
-  { id: "KOSDAQ", kind: "index", country: "KR", market: "KOSDAQ", code: "KOSDAQ", label: "코스닥", currency: "PT" },
-  { id: "US:SPY", kind: "index", country: "US", market: "US", code: "SPY", label: "S&P 500 (SPY)", currency: "USD" },
-  { id: "US:QQQ", kind: "index", country: "US", market: "US", code: "QQQ", label: "나스닥 100 (QQQ)", currency: "USD" },
-  { id: "FX:USDKRW", kind: "fx", country: "KR", market: "FX", code: "USDKRW", label: "원/달러 환율", currency: "KRW" },
+  { id: "KOSPI", kind: "index", country: "KR", market: "KOSPI", code: "KOSPI", label: "코스피", label_en: "KOSPI", currency: "PT" },
+  { id: "KOSDAQ", kind: "index", country: "KR", market: "KOSDAQ", code: "KOSDAQ", label: "코스닥", label_en: "KOSDAQ", currency: "PT" },
+  { id: "US:SPY", kind: "index", country: "US", market: "US", code: "SPY", label: "S&P 500 (SPY)", label_en: "S&P 500 (SPY)", currency: "USD" },
+  { id: "US:QQQ", kind: "index", country: "US", market: "US", code: "QQQ", label: "나스닥 100 (QQQ)", label_en: "Nasdaq 100 (QQQ)", currency: "USD" },
+  { id: "FX:USDKRW", kind: "fx", country: "KR", market: "FX", code: "USDKRW", label: "원/달러 환율", label_en: "USD/KRW", currency: "KRW" },
 ];
 const BENCHMARK_BY_ID = new Map(BENCHMARKS.map((b) => [b.id, b]));
 

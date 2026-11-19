@@ -9,8 +9,11 @@ import { NUMERIC_TO_ALPHA2, COUNTRY_BY_CODE } from "@/lib/countries";
 import { focusAltitude, homeAltitude } from "@/lib/globe/zoom";
 import { sharpDayTexture, webglRendererName } from "@/lib/globe/texture";
 import { circleRing, epicenterSize, type QuakeWithZone } from "@/lib/layers/earthquakes";
-import { displayAltitude, isKoreanSatellite, satelliteModel, satPosition, type SatPosition } from "@/lib/layers/satellites";
+import { displayAltitude, isKoreanSatellite, satelliteLabel, satelliteModel, satPosition, type SatPosition } from "@/lib/layers/satellites";
 import { flightSummary, type Flight } from "@/lib/layers/flights";
+import { useApp } from "@/components/providers/AppProvider";
+import { localeOf, translator } from "@/lib/i18n";
+import type { Lang } from "@/lib/contracts/ai";
 import { buildSatelliteModel } from "./satelliteModels";
 import {
   clearFlightLayer,
@@ -167,37 +170,67 @@ const TIP = "padding:4px 8px;border-radius:8px;color:#fff;font:600 12px Pretenda
 /** 빈 값이면 다각형 옆면(보이지 않는 벽)을 아예 만들지 않는다 — 투명하게 그리던 것을 빼서 물체 수를 줄인다 */
 const polygonSideColor = () => "";
 
-function polygonLabel(f: object): string {
-  if (isZone(f))
-    return `<div style="${TIP};background:rgba(127,29,29,.9)">피해 예상 범위 · 반경 약 ${Math.round(f.quake.damage!.radiusKm)}km (진도 VI 이상)</div>`;
-  const code = (f as CountryFeature).code;
-  const c = code ? COUNTRY_BY_CODE.get(code) : null;
-  return c ? `<div style="${TIP};background:rgba(2,6,23,.85)">${c.name_ko} · ${c.name_en}</div>` : "";
-}
+// 말풍선 글은 표시 언어를 따르므로 언어마다 한 벌씩 만든다 (언어가 바뀔 때만 지구본이 다시 계산)
+const polygonLabelFor = (lang: Lang) => {
+  const t = translator(lang);
+  return (f: object): string => {
+    if (isZone(f)) {
+      const km = Math.round(f.quake.damage!.radiusKm);
+      return `<div style="${TIP};background:rgba(127,29,29,.9)">${t(`피해 예상 범위 · 반경 약 ${km}km (진도 VI 이상)`, `Expected damage area · about ${km} km radius (intensity VI+)`)}</div>`;
+    }
+    const code = (f as CountryFeature).code;
+    const c = code ? COUNTRY_BY_CODE.get(code) : null;
+    return c ? `<div style="${TIP};background:rgba(2,6,23,.85)">${lang === "en" ? c.name_en : `${c.name_ko} · ${c.name_en}`}</div>` : "";
+  };
+};
+
+/** 말풍선과 지구본 영역 가장자리 사이 최소 여백(px) */
+const LABEL_EDGE = 8;
 
 function labelVisibility(el: HTMLElement, visible: boolean) {
   el.style.opacity = visible ? "1" : "0";
   el.style.pointerEvents = "none";
   const b = el.querySelector("button");
-  if (b) b.style.pointerEvents = visible ? "auto" : "none";
+  if (!b) return;
+  b.style.pointerEvents = visible ? "auto" : "none";
+  if (!visible) return;
+  // 나라가 화면 가장자리에 있으면 말풍선을 안쪽으로 밀어 잘리지 않게 한다 (점은 제자리, 좁은 휴대폰 화면에서 특히)
+  const area = el.closest<HTMLElement>("[data-globe-surface]")?.getBoundingClientRect();
+  if (!area) return;
+  const x = el.getBoundingClientRect().left; // 점(기준 위치)
+  const half = b.offsetWidth / 2;
+  const min = area.left + LABEL_EDGE + half;
+  const max = area.right - LABEL_EDGE - half;
+  const dx = max < min ? 0 : Math.min(Math.max(x, min), max) - x;
+  const next = `translate(calc(-50% + ${Math.round(dx)}px), -100%)`;
+  if (b.style.transform !== next) b.style.transform = next;
 }
 
 const pointColor = (d: object) => ((d as QuakeWithZone).damage ? "#ef4444" : "#f87171");
 
-function pointLabel(d: object): string {
-  const q = d as QuakeWithZone;
-  return `<div style="${TIP};background:rgba(127,29,29,.9)">진앙 · 규모 ${q.mag.toFixed(1)} · ${esc(q.place)}</div>`;
-}
+const pointLabelFor = (lang: Lang) => {
+  const t = translator(lang);
+  return (d: object): string => {
+    const q = d as QuakeWithZone;
+    return `<div style="${TIP};background:rgba(127,29,29,.9)">${t(`진앙 · 규모 ${q.mag.toFixed(1)}`, `Epicenter · M${q.mag.toFixed(1)}`)} · ${esc(q.place)}</div>`;
+  };
+};
 
 function satelliteObject(d: object) {
   const s = d as SatPoint;
   return buildSatelliteModel(satelliteModel(s.name), isKoreanSatellite(s.name));
 }
 
-function satelliteLabelHtml(d: object): string {
-  const s = d as SatPoint;
-  return `<div style="${TIP};background:rgba(2,6,23,.88)">${esc(s.label)} · 고도 ${Math.round(s.altKm).toLocaleString()}km</div>`;
-}
+const satelliteLabelHtmlFor = (lang: Lang) => {
+  const t = translator(lang);
+  return (d: object): string => {
+    const s = d as SatPoint;
+    // 서버가 보낸 이름표(label)는 한국어 — 영어 화면은 원래 이름에서 다시 만든다
+    const name = lang === "en" ? satelliteLabel(s.name, lang) : s.label;
+    const km = Math.round(s.altKm).toLocaleString(localeOf(lang));
+    return `<div style="${TIP};background:rgba(2,6,23,.88)">${esc(name)} · ${t(`고도 ${km}km`, `altitude ${km} km`)}</div>`;
+  };
+};
 
 export default function BriefGlobe({
   selected,
@@ -214,6 +247,15 @@ export default function BriefGlobe({
   flights,
   onLayerPick,
 }: Props) {
+  const { t, lang } = useApp();
+  /** 지구본 콜백 안에서 쓰는 번역 (언어가 바뀌어도 지도·텍스처를 다시 받지 않게 ref로) */
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+  const polygonLabel = useMemo(() => polygonLabelFor(lang), [lang]);
+  const pointLabel = useMemo(() => pointLabelFor(lang), [lang]);
+  const satelliteLabelHtml = useMemo(() => satelliteLabelHtmlFor(lang), [lang]);
   const satPoints = useSatellitePoints(satellites);
   // 피해 범위가 있는 지진만 원으로 (USGS ShakeMap 진도 VI 이상)
   const zones = useMemo<ZoneFeature[]>(
@@ -270,7 +312,7 @@ export default function BriefGlobe({
         setFeatures(fc.features.map((f) => ({ ...f, code: f.id != null ? (NUMERIC_TO_ALPHA2.get(String(f.id).padStart(3, "0")) ?? null) : null })));
       })
       .catch((e) => {
-        if (e.name !== "AbortError") onFailure("지도 데이터를 불러오지 못했습니다.");
+        if (e.name !== "AbortError") onFailure(tRef.current("지도 데이터를 불러오지 못했습니다.", "Couldn't load the map data."));
       });
     return () => ctl.abort();
   }, [onFailure]);
@@ -317,7 +359,7 @@ export default function BriefGlobe({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.domElement.addEventListener("webglcontextlost", (ev) => {
       ev.preventDefault();
-      onFailure("WebGL 컨텍스트가 손실되었습니다.");
+      onFailure(tRef.current("WebGL 컨텍스트가 손실되었습니다.", "The WebGL context was lost."));
     });
     renderer.domElement.setAttribute("aria-hidden", "true");
     g.pointOfView(home(), 0);
@@ -526,11 +568,11 @@ export default function BriefGlobe({
         tip.style.display = "none";
         return;
       }
-      tip.textContent = flightSummary(p.flight);
+      tip.textContent = flightSummary(p.flight, lang);
       if (mx != null && my != null) tip.style.transform = `translate(${Math.round(mx + 14)}px, ${Math.round(my + 16)}px)`;
       tip.style.display = "block";
     },
-    [flightLayer, planeScale],
+    [flightLayer, planeScale, lang],
   );
 
   useEffect(() => {
@@ -632,7 +674,8 @@ export default function BriefGlobe({
   }, []);
 
   return (
-    <div ref={box} className="absolute inset-0">
+    // data-globe-surface: 여기를 마우스 왼쪽 버튼으로 누르면 자동 회전이 멈춘다 (useAutoRotate)
+    <div ref={box} data-globe-surface="" className="absolute inset-0">
       {size.w > 0 && (
         <Globe
           ref={ref}

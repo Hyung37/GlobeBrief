@@ -131,4 +131,7 @@ describe("flightSummary (마우스를 올렸을 때 말풍선)", () => {
   it("편명이 없으면 기체 번호, 모르는 값은 뺀다", () => {
     expect(flightSummary({ ...f, callsign: null, altM: null, speedMs: null })).toBe("✈ 71c123");
   });
+  it("영어 화면도 같은 형식", () => {
+    expect(flightSummary(f, "en")).toBe("✈ KAL017 · 10,973m · 900km/h");
+  });
 });

@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { login, signup, toast, useAccount } from "@/lib/client/account";
-import { ApiClientError } from "@/lib/client/api";
 import {
   ageOn,
   checkBirthDate,
@@ -14,18 +13,20 @@ import {
   checkSchoolEmail,
   checkStudentId,
   checkUsername,
+  genderLabel,
   GENDERS,
   kstDate,
   MIN_SIGNUP_AGE,
-  NAME_HINT,
   parseSchoolDomains,
-  PASSWORD_HINT,
-  REQUIRED_CONSENTS,
-  STUDENT_ID_HINT,
-  USERNAME_HINT,
+  requiredConsents,
+  signupClosedMessage,
+  signupHints,
   type Gender,
 } from "@/lib/auth/rules";
 import { PUBLIC_DATA_MODE } from "@/lib/public-config";
+import { ApiClientError } from "@/lib/client/api";
+import { operatorInfo } from "@/lib/legal/policy";
+import { useApp } from "@/components/providers/AppProvider";
 
 /** 로그인 후 돌아갈 곳. 이 사이트 안의 경로만 허용 (외부 주소로 보내는 공격 방지) */
 function useNext() {
@@ -75,19 +76,89 @@ const SCHOOL_DOMAINS = parseSchoolDomains(process.env.NEXT_PUBLIC_SCHOOL_EMAIL_D
 /** 시연 모드: Supabase가 연결되지 않아 계정을 만들 수 없다. 양식은 보여주되 제출은 막는다 */
 const DEMO = PUBLIC_DATA_MODE === "demo";
 function DemoNotice() {
+  const { t } = useApp();
   return (
-    <p role="note" className="mt-4 rounded-xl bg-accent-soft px-4 py-3 text-sm text-demo">
-      시연 모드에는 로그인이 없습니다. 로그인·회원가입과 관심 설정은 실제 계정 저장소(Supabase)가 연결된 상태(DATA_MODE=live)에서 사용할 수 있습니다.
+    <p role="note" id="demo-preview" className="mt-4 rounded-xl bg-accent-soft px-4 py-3 text-sm text-demo">
+      <b className="mb-1 block">{t("양식 미리보기", "Form preview")}</b>
+      {t(
+        "시연 모드에는 로그인이 없습니다. 로그인·회원가입과 관심 설정은 실제 계정 저장소(Supabase)가 연결된 상태(DATA_MODE=live)에서 사용할 수 있습니다.",
+        "Demo mode has no login. Login, sign-up and interest settings work once a real account store (Supabase) is connected (DATA_MODE=live).",
+      )}
     </p>
+  );
+}
+
+/**
+ * 승인 대기 안내 (가입 신청 직후·승인 전 로그인 시도). 인증 메일·알림이 없으므로 "언제 다시 로그인하면 되는지"와 문의처를 알려 준다.
+ * 아이디만으로 상태를 조회하는 기능은 두지 않는다 — 다른 사람의 가입 여부가 드러나지 않게 (비밀번호가 맞을 때만 대기 여부를 알려 줌).
+ */
+function PendingApproval({ where }: { where: "signup" | "login" }) {
+  const { t } = useApp();
+  const contact = operatorInfo().contact;
+  const steps: { state: "done" | "now" | "next"; title: string; body: string }[] = [
+    { state: "done", title: t("가입 신청 완료", "Sign-up request sent"), body: t("신청 정보가 저장되었습니다.", "Your request has been saved.") },
+    {
+      state: "now",
+      title: t("관리자 확인 중", "Waiting for an admin"),
+      body: t("관리자가 이름·학번을 수강생 명단과 확인한 뒤 승인합니다.", "An admin checks your name and student ID against the class list, then approves you."),
+    },
+    {
+      state: "next",
+      title: t("승인 후 로그인", "Log in after approval"),
+      body: t(
+        "승인되면 같은 아이디·비밀번호로 로그인하면 됩니다. 승인 알림(메일)은 따로 가지 않습니다.",
+        "Once approved, log in with the same ID and password. No approval email is sent.",
+      ),
+    },
+  ];
+  return (
+    <section role="status" aria-label={t("승인 대기 안내", "Approval status")} className="mt-5 rounded-2xl bg-accent-soft/70 p-4 ring-1 ring-accent/20">
+      <p className="text-sm font-extrabold text-accent">
+        {where === "login" ? t("아직 관리자 승인 전입니다", "Your account isn't approved yet") : t("승인을 기다리고 있습니다", "Waiting for approval")}
+      </p>
+      <ol className="mt-3 space-y-3">
+        {steps.map((s, i) => (
+          <li key={s.title} className="flex gap-3">
+            <span
+              aria-hidden
+              className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${
+                s.state === "done" ? "bg-accent text-white" : s.state === "now" ? "bg-white text-accent ring-2 ring-accent" : "bg-white text-muted ring-1 ring-line"
+              }`}
+            >
+              {s.state === "done" ? "✓" : i + 1}
+            </span>
+            <span className="text-sm">
+              <b className={s.state === "next" ? "text-ink-2" : "text-ink"}>
+                {s.title}
+                {s.state === "now" && <span className="sr-only">{t(" (현재 단계)", " (current step)")}</span>}
+              </b>
+              <span className="block text-xs leading-relaxed text-ink-2">{s.body}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-3 border-t border-accent/15 pt-3 text-xs leading-relaxed text-ink-2">
+        {contact
+          ? t(`오래 승인되지 않거나 신청을 철회하려면 ${contact}로 문의해 주세요.`, `If approval takes long or you want to withdraw your request, contact ${contact}.`)
+          : t("오래 승인되지 않거나 신청을 철회하려면 수업 담당자에게 문의해 주세요.", "If approval takes long or you want to withdraw your request, contact the course staff.")}{" "}
+        {t("그동안 첫 화면의 ", "Meanwhile, use ")}
+        <b>{t("둘러보기", "Browse")}</b>
+        {t("로 지구본·위성·지진을 볼 수 있습니다.", " on the home screen to see the globe, satellites and earthquakes.")}
+      </p>
+    </section>
   );
 }
 
 function AlreadyIn() {
   const acc = useAccount();
+  const { t } = useApp();
   return (
-    <Shell title="이미 로그인했습니다" sub={`${acc.user?.username} 계정으로 로그인한 상태입니다.`}>
+    <Shell
+      title={t("이미 로그인했습니다", "You're already logged in")}
+      sub={t(`${acc.user?.username} 계정으로 로그인한 상태입니다.`, `You're logged in as ${acc.user?.username}.`)}
+    >
       <Link href="/" className="mt-6 block rounded-xl bg-accent py-3 text-center text-sm font-bold text-white">
-        탐색으로 가기
+        {t("탐색으로 가기", "Go to Explore")}
       </Link>
     </Shell>
   );
@@ -95,11 +166,13 @@ function AlreadyIn() {
 
 export function LoginForm() {
   const acc = useAccount();
+  const { t, errorText } = useApp();
   const router = useRouter();
   const next = useNext();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
   const [busy, setBusy] = useState(false);
 
   if (acc.user && !busy) return <AlreadyIn />;
@@ -108,24 +181,27 @@ export function LoginForm() {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    setPending(false);
     try {
       await login(username, password);
-      toast("로그인했습니다");
+      toast(t("로그인했습니다", "Logged in"));
       router.replace(next);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "로그인하지 못했습니다.");
+      if (err instanceof ApiClientError && err.code === "PENDING_APPROVAL") setPending(true);
+      else setError(errorText(err, "로그인하지 못했습니다.", "Login failed."));
       setBusy(false);
     }
   };
 
   return (
-    <Shell title="로그인" sub="관리자 승인을 받은 회원만 로그인할 수 있습니다.">
+    <Shell title={t("로그인", "Log in")} sub={t("관리자 승인을 받은 회원만 로그인할 수 있습니다.", "Only members approved by an admin can log in.")}>
       {DEMO && <DemoNotice />}
-      <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
-        <Field label="아이디" id="login-username">
+      {pending && <PendingApproval where="login" />}
+      <form onSubmit={submit} className={`mt-6 space-y-4 ${DEMO ? "opacity-70" : ""}`} aria-describedby={DEMO ? "demo-preview" : undefined} noValidate>
+        <Field label={t("아이디", "ID")} id="login-username">
           <input id="login-username" className={input} autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} required />
         </Field>
-        <Field label="비밀번호" id="login-password">
+        <Field label={t("비밀번호", "Password")} id="login-password">
           <input id="login-password" className={input} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </Field>
         {error && (
@@ -134,13 +210,13 @@ export function LoginForm() {
           </p>
         )}
         <button disabled={DEMO || busy || !username || !password} className="h-12 w-full rounded-xl bg-accent text-sm font-bold text-white transition hover:bg-accent/90 disabled:opacity-50">
-          {busy ? "로그인 중…" : "로그인"}
+          {busy ? t("로그인 중…", "Logging in…") : t("로그인", "Log in")}
         </button>
       </form>
       <p className="mt-5 text-center text-sm text-muted">
-        계정이 없나요?{" "}
+        {t("계정이 없나요?", "Don't have an account?")}{" "}
         <Link href={`/signup${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-bold text-accent">
-          회원가입
+          {t("회원가입", "Sign up")}
         </Link>
       </p>
     </Shell>
@@ -151,16 +227,17 @@ type Consent = "agreeTerms" | "agreePrivacy" | "over14" | "agreeOptional";
 
 /** 동의 한 줄: 체크박스 + (필수/선택) + 자세히 보기 링크 */
 function ConsentRow({ id, checked, onChange, required, label, href, error, children }: { id: Consent; checked: boolean; onChange: (v: boolean) => void; required: boolean; label: string; href?: string; error?: string | null; children?: ReactNode }) {
+  const { t } = useApp();
   return (
     <div>
       <div className="flex items-start gap-2.5">
         <input id={`su-${id}`} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-invalid={!!error} className="mt-0.5 h-4 w-4 shrink-0 accent-accent" />
         <label htmlFor={`su-${id}`} className="flex-1 text-sm">
-          <span className={required ? "font-bold text-accent" : "font-bold text-muted"}>{required ? "(필수)" : "(선택)"}</span> {label}
+          <span className={required ? "font-bold text-accent" : "font-bold text-muted"}>{required ? t("(필수)", "(Required)") : t("(선택)", "(Optional)")}</span> {label}
         </label>
         {href && (
           <Link href={href} target="_blank" className="shrink-0 text-xs text-muted underline">
-            보기
+            {t("보기", "View")}
           </Link>
         )}
       </div>
@@ -172,6 +249,8 @@ function ConsentRow({ id, checked, onChange, required, label, href, error, child
 
 export function SignupForm() {
   const acc = useAccount();
+  const { t, lang, errorText } = useApp();
+  const hints = signupHints(lang);
   const next = useNext();
   const [f, setF] = useState({ username: "", password: "", confirm: "", schoolEmail: "", fullName: "", studentId: "", birthDate: "", gender: "" as Gender | "" });
   const [done, setDone] = useState(false);
@@ -182,23 +261,24 @@ export function SignupForm() {
   const today = kstDate();
 
   const errors = useMemo(() => {
+    const consents = requiredConsents(lang);
     const birthDate =
       !c.agreeOptional || !f.birthDate
         ? null
-        : (checkBirthDate(f.birthDate, today) ?? ((ageOn(f.birthDate, today) ?? 0) < MIN_SIGNUP_AGE ? REQUIRED_CONSENTS.over14 : null));
+        : (checkBirthDate(f.birthDate, today, lang) ?? ((ageOn(f.birthDate, today) ?? 0) < MIN_SIGNUP_AGE ? consents.over14 : null));
     return {
-      username: checkUsername(f.username.trim().toLowerCase()),
-      password: checkPassword(f.password, f.username.trim()),
-      confirm: f.confirm !== f.password ? "비밀번호가 서로 다릅니다." : null,
-      schoolEmail: SCHOOL_DOMAINS.length ? checkSchoolEmail(f.schoolEmail.trim().toLowerCase(), SCHOOL_DOMAINS) : "아직 가입을 받지 않습니다 (학교 이메일 설정 전).",
-      fullName: checkFullName(f.fullName.trim()),
-      studentId: checkStudentId(f.studentId.trim()),
-      agreeTerms: c.agreeTerms ? null : REQUIRED_CONSENTS.agreeTerms,
-      agreePrivacy: c.agreePrivacy ? null : REQUIRED_CONSENTS.agreePrivacy,
-      over14: c.over14 ? null : REQUIRED_CONSENTS.over14,
+      username: checkUsername(f.username.trim().toLowerCase(), lang),
+      password: checkPassword(f.password, f.username.trim(), lang),
+      confirm: f.confirm !== f.password ? (lang === "en" ? "Passwords don't match." : "비밀번호가 서로 다릅니다.") : null,
+      schoolEmail: SCHOOL_DOMAINS.length ? checkSchoolEmail(f.schoolEmail.trim().toLowerCase(), SCHOOL_DOMAINS, lang) : signupClosedMessage(lang),
+      fullName: checkFullName(f.fullName.trim(), lang),
+      studentId: checkStudentId(f.studentId.trim(), lang),
+      agreeTerms: c.agreeTerms ? null : consents.agreeTerms,
+      agreePrivacy: c.agreePrivacy ? null : consents.agreePrivacy,
+      over14: c.over14 ? null : consents.over14,
       birthDate,
     };
-  }, [f, c, today]);
+  }, [f, c, today, lang]);
   const age = c.agreeOptional && f.birthDate && !checkBirthDate(f.birthDate, today) ? ageOn(f.birthDate, today) : null;
   const show = (k: keyof typeof errors) => (touched[k] ? errors[k] : null);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
@@ -208,12 +288,17 @@ export function SignupForm() {
 
   if (done)
     return (
-      <Shell title="가입 신청 완료" sub="관리자가 이름·학번을 확인해 승인하면 로그인할 수 있습니다.">
-        <p className="mt-4 rounded-xl bg-accent-soft px-4 py-3 text-sm text-ink-2">
-          승인 전에는 로그인되지 않습니다. 그동안 첫 화면의 <b>둘러보기</b>로 지구본·위성·지진을 볼 수 있습니다.
+      <Shell
+        title={t("가입 신청 완료", "Sign-up request sent")}
+        sub={t("관리자가 이름·학번을 확인해 승인하면 로그인할 수 있습니다.", "You can log in once an admin checks your name and student ID and approves you.")}
+      >
+        <PendingApproval where="signup" />
+        <p className="mt-3 text-xs text-muted">
+          {t("신청한 아이디: ", "Requested ID: ")}
+          <b className="text-ink-2">{f.username.trim().toLowerCase()}</b>
         </p>
         <Link href="/" className="mt-6 block rounded-xl bg-accent py-3 text-center text-sm font-bold text-white">
-          첫 화면으로
+          {t("첫 화면으로", "Back to home")}
         </Link>
       </Shell>
     );
@@ -241,16 +326,22 @@ export function SignupForm() {
       });
       setDone(true);
     } catch (err) {
-      setServerError(err instanceof ApiClientError ? err.message : "가입하지 못했습니다.");
+      setServerError(errorText(err, "가입하지 못했습니다.", "Sign-up failed."));
     }
     setBusy(false);
   };
 
   return (
-    <Shell title="회원가입" sub="수업 관계자만 가입할 수 있습니다. 관리자가 이름·학번을 확인해 승인하면 로그인할 수 있습니다.">
+    <Shell
+      title={t("회원가입", "Sign up")}
+      sub={t(
+        "수업 관계자만 가입할 수 있습니다. 관리자가 이름·학번을 확인해 승인하면 로그인할 수 있습니다.",
+        "Only people in the class can sign up. You can log in once an admin checks your name and student ID and approves you.",
+      )}
+    >
       {DEMO && <DemoNotice />}
-      <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
-        <Field label="아이디" id="su-username" hint={USERNAME_HINT} error={show("username")}>
+      <form onSubmit={submit} className={`mt-6 space-y-4 ${DEMO ? "opacity-70" : ""}`} aria-describedby={DEMO ? "demo-preview" : undefined} noValidate>
+        <Field label={t("아이디", "ID")} id="su-username" hint={hints.username} error={show("username")}>
           <input
             id="su-username"
             className={input}
@@ -265,26 +356,31 @@ export function SignupForm() {
             aria-describedby="su-username-msg"
           />
         </Field>
-        <Field label="비밀번호" id="su-password" hint={PASSWORD_HINT} error={show("password")}>
+        <Field label={t("비밀번호", "Password")} id="su-password" hint={hints.password} error={show("password")}>
           <input id="su-password" className={input} type="password" autoComplete="new-password" maxLength={64} value={f.password} onChange={set("password")} onBlur={blur("password")} aria-invalid={!!show("password")} aria-describedby="su-password-msg" />
         </Field>
-        <Field label="비밀번호 확인" id="su-confirm" error={show("confirm")}>
+        <Field label={t("비밀번호 확인", "Confirm password")} id="su-confirm" error={show("confirm")}>
           <input id="su-confirm" className={input} type="password" autoComplete="new-password" maxLength={64} value={f.confirm} onChange={set("confirm")} onBlur={blur("confirm")} aria-invalid={!!show("confirm")} aria-describedby="su-confirm-msg" />
         </Field>
-        <Field label="학교 이메일" id="su-email" hint={SCHOOL_DOMAINS.length ? `${SCHOOL_DOMAINS.map((d) => `@${d}`).join(", ")} 주소만` : undefined} error={show("schoolEmail")}>
+        <Field
+          label={t("학교 이메일", "School email")}
+          id="su-email"
+          hint={SCHOOL_DOMAINS.length ? t(`${SCHOOL_DOMAINS.map((d) => `@${d}`).join(", ")} 주소만`, `${SCHOOL_DOMAINS.map((d) => `@${d}`).join(", ")} addresses only`) : undefined}
+          error={show("schoolEmail")}
+        >
           <input id="su-email" className={input} type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} maxLength={100} value={f.schoolEmail} onChange={set("schoolEmail")} onBlur={blur("schoolEmail")} aria-invalid={!!show("schoolEmail")} aria-describedby="su-email-msg" />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="이름" id="su-name" hint={NAME_HINT} error={show("fullName")}>
+          <Field label={t("이름", "Name")} id="su-name" hint={hints.fullName} error={show("fullName")}>
             <input id="su-name" className={input} autoComplete="name" maxLength={30} value={f.fullName} onChange={set("fullName")} onBlur={blur("fullName")} aria-invalid={!!show("fullName")} aria-describedby="su-name-msg" />
           </Field>
-          <Field label="학번" id="su-sid" hint={STUDENT_ID_HINT} error={show("studentId")}>
+          <Field label={t("학번", "Student ID")} id="su-sid" hint={hints.studentId} error={show("studentId")}>
             <input id="su-sid" className={input} inputMode="numeric" maxLength={12} value={f.studentId} onChange={set("studentId")} onBlur={blur("studentId")} aria-invalid={!!show("studentId")} aria-describedby="su-sid-msg" />
           </Field>
         </div>
 
         <fieldset className="space-y-3 rounded-2xl bg-soft p-4 ring-1 ring-line">
-          <legend className="sr-only">약관 동의</legend>
+          <legend className="sr-only">{t("약관 동의", "Agreements")}</legend>
           <label className="flex items-center gap-2.5 border-b border-line pb-3 text-sm font-extrabold">
             <input
               type="checkbox"
@@ -292,33 +388,54 @@ export function SignupForm() {
               onChange={(e) => setC({ agreeTerms: e.target.checked, agreePrivacy: e.target.checked, over14: e.target.checked, agreeOptional: e.target.checked })}
               className="h-4 w-4 accent-accent"
             />
-            전체 동의 (선택 항목 포함)
+            {t("전체 동의 (선택 항목 포함)", "Agree to all (including optional)")}
           </label>
-          <ConsentRow id="agreeTerms" required checked={c.agreeTerms} onChange={consent("agreeTerms")} label="이용약관 동의" href="/terms" error={show("agreeTerms")} />
-          <ConsentRow id="agreePrivacy" required checked={c.agreePrivacy} onChange={consent("agreePrivacy")} label="개인정보 수집·이용 동의" href="/privacy" error={show("agreePrivacy")}>
-            항목: 아이디, 비밀번호(암호화 보관), 학교 이메일, 이름, 학번 · 목적: 회원 식별·로그인, 수업 관계자 확인(가입 승인), 관심 설정 저장 · 보유: 탈퇴·가입 거절 시 즉시 삭제. 동의하지 않으면 가입할 수 없습니다.
+          <ConsentRow id="agreeTerms" required checked={c.agreeTerms} onChange={consent("agreeTerms")} label={t("이용약관 동의", "Agree to the Terms of Service")} href="/terms" error={show("agreeTerms")} />
+          <ConsentRow
+            id="agreePrivacy"
+            required
+            checked={c.agreePrivacy}
+            onChange={consent("agreePrivacy")}
+            label={t("개인정보 수집·이용 동의", "Agree to the collection and use of personal information")}
+            href="/privacy"
+            error={show("agreePrivacy")}
+          >
+            {t(
+              "항목: 아이디, 비밀번호(암호화 보관), 학교 이메일, 이름, 학번 · 목적: 회원 식별·로그인, 수업 관계자 확인(가입 승인), 관심 설정 저장 · 보유: 탈퇴·가입 거절 시 즉시 삭제. 동의하지 않으면 가입할 수 없습니다.",
+              "Items: ID, password (stored encrypted), school email, name, student ID · Purpose: identifying members and login, confirming class membership (sign-up approval), saving interest settings · Retention: deleted immediately when you leave or your sign-up is declined. You can't sign up without agreeing.",
+            )}
           </ConsentRow>
-          <ConsentRow id="over14" required checked={c.over14} onChange={consent("over14")} label={`만 ${MIN_SIGNUP_AGE}세 이상입니다`} error={show("over14")} />
-          <ConsentRow id="agreeOptional" required={false} checked={c.agreeOptional} onChange={consent("agreeOptional")} label="생년월일·성별 수집·이용 동의" href="/privacy">
-            항목: 생년월일, 성별 · 목적: 내 정보에 나이·성별 표시 · 보유: 탈퇴 시 즉시 삭제. 동의하지 않아도 가입할 수 있습니다.
+          <ConsentRow id="over14" required checked={c.over14} onChange={consent("over14")} label={t(`만 ${MIN_SIGNUP_AGE}세 이상입니다`, `I am ${MIN_SIGNUP_AGE} or older`)} error={show("over14")} />
+          <ConsentRow
+            id="agreeOptional"
+            required={false}
+            checked={c.agreeOptional}
+            onChange={consent("agreeOptional")}
+            label={t("생년월일·성별 수집·이용 동의", "Agree to the collection and use of date of birth and gender")}
+            href="/privacy"
+          >
+            {t(
+              "항목: 생년월일, 성별 · 목적: 내 정보에 나이·성별 표시 · 보유: 탈퇴 시 즉시 삭제. 동의하지 않아도 가입할 수 있습니다.",
+              "Items: date of birth, gender · Purpose: showing your age and gender in your profile · Retention: deleted immediately when you leave. You can sign up without agreeing.",
+            )}
           </ConsentRow>
         </fieldset>
 
         {c.agreeOptional && (
           <>
             <div className="grid grid-cols-[1fr_auto] gap-3">
-              <Field label="생년월일" id="su-birth" hint="선택 — 비워 둬도 됩니다" error={show("birthDate")}>
+              <Field label={t("생년월일", "Date of birth")} id="su-birth" hint={t("선택 — 비워 둬도 됩니다", "Optional — you can leave it blank")} error={show("birthDate")}>
                 <input id="su-birth" className={input} type="date" min="1900-01-01" max={today} value={f.birthDate} onChange={set("birthDate")} onBlur={blur("birthDate")} aria-invalid={!!show("birthDate")} aria-describedby="su-birth-msg" />
               </Field>
-              <Field label="나이" id="su-age">
+              <Field label={t("나이", "Age")} id="su-age">
                 <output id="su-age" className="flex h-11 min-w-24 items-center justify-center rounded-xl bg-accent-soft px-3 text-sm font-bold text-accent" aria-live="polite">
-                  {age == null ? "자동 계산" : `만 ${age}세`}
+                  {age == null ? t("자동 계산", "Calculated") : t(`만 ${age}세`, `${age}`)}
                 </output>
               </Field>
             </div>
             <fieldset>
               <legend className="mb-1.5 text-sm font-bold">
-                성별 <span className="font-normal text-muted">(선택)</span>
+                {t("성별", "Gender")} <span className="font-normal text-muted">{t("(선택)", "(optional)")}</span>
               </legend>
               <div className="grid grid-cols-3 gap-2">
                 {(Object.keys(GENDERS) as Gender[]).map((g) => (
@@ -329,7 +446,7 @@ export function SignupForm() {
                     }`}
                   >
                     <input type="radio" name="gender" value={g} checked={f.gender === g} onChange={set("gender")} className="sr-only" />
-                    {GENDERS[g]}
+                    {genderLabel(g, lang)}
                   </label>
                 ))}
               </div>
@@ -342,14 +459,16 @@ export function SignupForm() {
           </p>
         )}
         <button disabled={DEMO || busy} className="h-12 w-full rounded-xl bg-accent text-sm font-bold text-white transition hover:bg-accent/90 disabled:opacity-50">
-          {busy ? "가입 중…" : "가입하기"}
+          {busy ? t("가입 중…", "Signing up…") : t("가입하기", "Sign up")}
         </button>
-        <p className="text-center text-xs leading-relaxed text-muted">비밀번호는 Supabase Auth가 암호화해 보관하며, 이 서비스는 원문을 저장하지 않습니다.</p>
+        <p className="text-center text-xs leading-relaxed text-muted">
+          {t("비밀번호는 Supabase Auth가 암호화해 보관하며, 이 서비스는 원문을 저장하지 않습니다.", "Supabase Auth stores your password encrypted; this service never stores the plain text.")}
+        </p>
       </form>
       <p className="mt-4 text-center text-sm text-muted">
-        이미 계정이 있나요?{" "}
+        {t("이미 계정이 있나요?", "Already have an account?")}{" "}
         <Link href={`/login${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-bold text-accent">
-          로그인
+          {t("로그인", "Log in")}
         </Link>
       </p>
     </Shell>

@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { ageOn, checkBirthDate, checkPassword, checkUsername, GENDERS, loginEmail, usernameFromEmail, validateDeleteAccount, validateLogin, validateSignup } from "@/lib/auth/rules";
+import {
+  ageOn,
+  checkBirthDate,
+  checkFullName,
+  checkPassword,
+  checkSchoolEmail,
+  checkStudentId,
+  checkUsername,
+  genderLabel,
+  GENDERS,
+  loginEmail,
+  REQUIRED_CONSENTS,
+  requiredConsents,
+  signupClosedMessage,
+  signupHints,
+  usernameFromEmail,
+  validateDeleteAccount,
+  validateLogin,
+  validateSignup,
+} from "@/lib/auth/rules";
 
 describe("username / password / birth date rules", () => {
   it("username: lower-case letter first, 4~20 of [a-z0-9_]", () => {
@@ -33,6 +52,24 @@ describe("username / password / birth date rules", () => {
   it("gender offers 알 수 없음", () => {
     expect(Object.keys(GENDERS)).toEqual(["male", "female", "unknown"]);
     expect(GENDERS.unknown).toBe("알 수 없음");
+    expect(genderLabel("unknown")).toBe("알 수 없음");
+    expect(genderLabel("unknown", "en")).toBe("Unspecified");
+  });
+
+  it("messages are Korean by default (server routes) and English when asked (sign-up form)", () => {
+    expect(checkPassword("abc123")).toBe("비밀번호는 8~64자입니다.");
+    expect(checkPassword("abc123", "", "en")).toBe("Password must be 8–64 characters.");
+    expect(checkUsername("1abc")).toMatch(/^아이디는/);
+    expect(checkUsername("1abc", "en")).toMatch(/^ID must be/);
+    expect(checkBirthDate("bad", "2026-11-11", "en")).toMatch(/YYYY-MM-DD/);
+    expect(checkSchoolEmail("x@gmail.com", ["school.ac.kr"])).toBe("학교 이메일(@school.ac.kr)만 가입할 수 있습니다.");
+    expect(checkSchoolEmail("x@gmail.com", ["school.ac.kr"], "en")).toBe("Only school email addresses (@school.ac.kr) can sign up.");
+    expect(checkFullName("홍", "en")).toMatch(/^Name must be/);
+    expect(checkStudentId("1", "en")).toBe("Student ID must be 5–12 digits.");
+    expect(requiredConsents().over14).toBe(REQUIRED_CONSENTS.over14);
+    expect(requiredConsents("en").over14).toMatch(/14 or older/);
+    expect(signupHints("en").studentId).toBe("5–12 digits");
+    expect(signupClosedMessage()).toBe("아직 가입을 받지 않습니다 (학교 이메일 설정 전).");
   });
 });
 

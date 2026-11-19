@@ -69,6 +69,13 @@ describe("위성: 한국어 이름", () => {
   it("모르는 위성은 원래 이름 그대로", () => {
     expect(satelliteLabel("NOAA 20")).toBe("NOAA 20");
   });
+
+  it("영어 화면은 영어 이름", () => {
+    expect(satelliteLabel("ISS (ZARYA)", "en")).toBe("International Space Station");
+    expect(satelliteLabel("GEO-KOMPSAT-2A", "en")).toBe("Chollian 2A");
+    expect(satelliteLabel("KOMPSAT-3A", "en")).toBe("Arirang 3A");
+    expect(satelliteLabel("NOAA 20", "en")).toBe("NOAA 20");
+  });
 });
 
 describe("위성: 3D 모형 종류", () => {

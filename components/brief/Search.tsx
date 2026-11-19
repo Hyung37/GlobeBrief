@@ -5,6 +5,7 @@ import { prepare, search } from "@/lib/quotes/search.mjs";
 import { apiFetch } from "@/lib/client/api";
 import { COUNTRY_LIST } from "@/lib/countries";
 import type { UniverseItem } from "@/lib/quotes/types";
+import { useApp } from "../providers/AppProvider";
 import { Flag } from "../shared/Flag";
 import { Meta } from "../shared/ui";
 import { Change, fmtNum } from "./market";
@@ -35,8 +36,11 @@ function loadUniverse(): Promise<Universe> {
   return universe;
 }
 
-// 나라: 한글 이름 + 영어 이름(별칭) + ISO 코드
-const COUNTRIES = prepare(COUNTRY_LIST.map((c) => ({ id: c.code, code: c.code, name: c.name_ko, aliases: [c.name_en] })));
+// 나라: 표시 언어 이름 + 다른 언어 이름(별칭) + ISO 코드. 어느 언어로 쳐도 찾는다
+const COUNTRIES = {
+  ko: prepare(COUNTRY_LIST.map((c) => ({ id: c.code, code: c.code, name: c.name_ko, aliases: [c.name_en] }))),
+  en: prepare(COUNTRY_LIST.map((c) => ({ id: c.code, code: c.code, name: c.name_en, aliases: [c.name_ko] }))),
+};
 
 type Hit = { type: "country"; id: string; code: string; name: string; aliases: string[]; hit: number; highlight: number[] }
   | ({ type: "stock"; hit: number; highlight: number[] } & UniverseItem);
@@ -77,18 +81,19 @@ interface Props {
 }
 
 export function SearchBox({ stocks, countries = false, placeholder, label, onPickStock, onPickCountry, className = "", dark = false }: Props) {
+  const { t, lang, errorText } = useApp();
   const listId = useId();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [u, setU] = useState<Universe | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<{ e: unknown } | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
   // 처음 입력할 때 종목 목록을 받는다
   useEffect(() => {
     if (!stocks || !open || u) return;
-    loadUniverse().then(setU, (e) => setLoadError(e instanceof Error ? e.message : String(e)));
+    loadUniverse().then(setU, (e: unknown) => setLoadError({ e }));
   }, [stocks, open, u]);
 
   useEffect(() => {
@@ -100,10 +105,10 @@ export function SearchBox({ stocks, countries = false, placeholder, label, onPic
   const hits = useMemo<Hit[]>(() => {
     if (!q.trim()) return [];
     const out: Hit[] = [];
-    if (countries) for (const c of search(COUNTRIES, q, 4)) out.push({ type: "country", ...c } as Hit);
+    if (countries) for (const c of search(COUNTRIES[lang], q, 4)) out.push({ type: "country", ...c } as Hit);
     if (stocks && u) for (const s of search(u[stocks], q, countries ? 8 : 10)) out.push({ type: "stock", ...s } as Hit);
     return out;
-  }, [q, countries, stocks, u]);
+  }, [q, countries, stocks, u, lang]);
 
   const pick = (h: Hit | undefined) => {
     if (!h) return;
@@ -178,7 +183,7 @@ export function SearchBox({ stocks, countries = false, placeholder, label, onPic
                     <span className="block text-sm font-semibold">
                       <Marked text={h.name} idx={h.hit === 0 ? h.highlight : []} />
                     </span>
-                    <span className="block text-xs text-muted">{h.hit > 0 ? <Marked text={h.aliases[h.hit - 1]} idx={h.highlight} /> : h.aliases[0]} · 국가</span>
+                    <span className="block text-xs text-muted">{h.hit > 0 ? <Marked text={h.aliases[h.hit - 1]} idx={h.highlight} /> : h.aliases[0]} · {t("국가", "Country")}</span>
                   </span>
                   <StarButton kind="country" target={h.code} name={h.name} />
                 </>
@@ -202,7 +207,7 @@ export function SearchBox({ stocks, countries = false, placeholder, label, onPic
                   </span>
                   {h.close != null && (
                     <span className="text-right text-xs tabular-nums">
-                      <span className="block font-semibold">{fmtNum(h.close, 0)}원</span>
+                      <span className="block font-semibold">{t(`${fmtNum(h.close, 0)}원`, `₩${fmtNum(h.close, 0)}`)}</span>
                       <Change pct={h.changePct ?? null} />
                     </span>
                   )}
@@ -213,12 +218,16 @@ export function SearchBox({ stocks, countries = false, placeholder, label, onPic
           ))}
           {hits.length === 0 && (
             <li className="px-3 py-3 text-sm text-muted">
-              {stocks && !u && !loadError ? "종목 목록 불러오는 중…" : loadError ? `종목 목록을 불러오지 못했습니다: ${loadError}` : `"${q.trim()}"와 비슷한 항목이 없습니다`}
+              {stocks && !u && !loadError
+                ? t("종목 목록 불러오는 중…", "Loading stock list…")
+                : loadError
+                  ? t("종목 목록을 불러오지 못했습니다: ", "Couldn't load the stock list: ") + errorText(loadError.e, "알 수 없는 오류", "unknown error")
+                  : t(`"${q.trim()}"와 비슷한 항목이 없습니다`, `No matches for "${q.trim()}"`)}
             </li>
           )}
           {missing.map((m) => (
             <li key={m.market} className="px-3 py-2 text-xs text-warn">
-              {m.market} 종목 검색 불가: {m.hint || m.message}
+              {t(`${m.market} 종목 검색 불가`, `${m.market} stock search unavailable`)}: {m.hint || m.message}
             </li>
           ))}
         </ul>

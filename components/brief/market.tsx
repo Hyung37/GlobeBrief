@@ -2,39 +2,54 @@
 // 시세 표시 조각: 숫자 형식, 작은 추세선, 지수 타일, 관심 종목 줄
 import Link from "next/link";
 import { useId } from "react";
+import type { Lang } from "@/lib/contracts/ai";
 import { useApi } from "@/lib/client/hooks";
-import type { Quote, QuoteDef } from "@/lib/quotes/types";
+import { localeOf } from "@/lib/i18n";
+import { quoteLabel, type Quote, type QuoteDef, type QuoteError } from "@/lib/quotes/types";
+import { useApp } from "../providers/AppProvider";
 import { Meta } from "../shared/ui";
 import { StarButton } from "./Star";
 
-export const fmtNum = (n: number | null | undefined, d = 2) =>
-  n == null ? "–" : n.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d });
+export const fmtNum = (n: number | null | undefined, d = 2, lang: Lang = "ko") =>
+  n == null ? "–" : n.toLocaleString(localeOf(lang), { minimumFractionDigits: d, maximumFractionDigits: d });
 
 /** 한국 종목은 원 단위 정수, 나머지(지수·달러·환율)는 소수 2자리 */
 const decimals = (q: Pick<QuoteDef, "currency" | "kind">) => (q.currency === "KRW" && q.kind === "stock" ? 0 : 2);
 
-export function fmtPrice(q: Pick<QuoteDef, "currency" | "kind">, n: number | null | undefined) {
-  const v = fmtNum(n, decimals(q));
+export function fmtPrice(q: Pick<QuoteDef, "currency" | "kind">, n: number | null | undefined, lang: Lang = "ko") {
+  const v = fmtNum(n, decimals(q), lang);
   if (n == null) return v;
   if (q.currency === "USD") return `$${v}`;
-  if (q.currency === "KRW" && q.kind === "stock") return `${v}원`;
+  if (q.currency === "KRW" && q.kind === "stock") return lang === "en" ? `₩${v}` : `${v}원`;
   return v;
 }
+
+/**
+ * 시세 서버(lib/quotes/service.ts)의 오류·경고 문장은 한국어뿐이라 영어 화면에서는 짧은 일반 문장을 쓴다.
+ * hint도 한국어라 영어 화면에서는 숨긴다(빈 문자열).
+ */
+export const quoteErrorText = (e: QuoteError | null | undefined, lang: Lang) => (lang === "en" ? (e ? "Price data unavailable" : undefined) : e?.message);
+export const quoteWarningText = (w: QuoteError | null | undefined, lang: Lang) => (lang === "en" ? (w ? "Showing saved values" : undefined) : w?.message);
+export const quoteHint = (e: QuoteError | null | undefined, lang: Lang) => (lang === "en" ? "" : (e?.hint ?? ""));
+/** 시장 코드 표시: "US" → "미국" (한국어 화면) */
+export const marketName = (market: string | undefined, lang: Lang) => (market === "US" ? (lang === "en" ? "US" : "미국") : market);
+export { quoteLabel };
 
 export const fmtDay = (d: string | undefined) => (d ? `${d.slice(4, 6)}/${d.slice(6, 8)}` : "–");
 export const fmtDate = (d: string | undefined) => (d ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : "–");
 
 /** 한국 관례: 상승 빨강 ▲, 하락 파랑 ▼ (색만으로 구분하지 않도록 기호도 붙인다) */
 export function Change({ pct, abs, q, className = "" }: { pct: number | null; abs?: number | null; q?: Pick<QuoteDef, "currency" | "kind">; className?: string }) {
+  const { lang } = useApp();
   if (pct == null) return <span className={`text-muted ${className}`}>–</span>;
   const tone = pct > 0 ? "text-rise" : pct < 0 ? "text-fall" : "text-muted";
   const mark = pct > 0 ? "▲" : pct < 0 ? "▼" : "";
   return (
     <span className={`font-semibold tabular-nums ${tone} ${className}`}>
-      {abs != null && q ? `${mark} ${fmtNum(Math.abs(abs), decimals(q))} ` : mark}
+      {abs != null && q ? `${mark} ${fmtNum(Math.abs(abs), decimals(q), lang)} ` : mark}
       {abs != null && q ? "(" : ""}
       {pct > 0 ? "+" : ""}
-      {fmtNum(pct)}%{abs != null && q ? ")" : ""}
+      {fmtNum(pct, 2, lang)}%{abs != null && q ? ")" : ""}
     </span>
   );
 }
@@ -64,21 +79,24 @@ export function Spark({ values, className = "h-10 w-full" }: { values: number[];
 
 /** 지수·환율 타일 (시안의 KOSPI · KRW/USD 칸) */
 export function MarketTile({ q, label, href }: { q: Quote | undefined; label?: string; href?: string }) {
+  const { t, lang } = useApp();
+  const name = label ?? (q ? quoteLabel(q, lang) : undefined);
   const body = !q ? (
     <div className="skeleton mt-2 h-14 rounded-lg" />
   ) : q.error || !q.latest ? (
-    <p className="mt-2 text-xs leading-snug text-bad" title={q.error?.hint}>
-      불러오지 못함
-      <span className="block text-muted">{q.error?.message}</span>
+    <p className="mt-2 text-xs leading-snug text-bad" title={quoteHint(q.error, lang) || undefined}>
+      {t("불러오지 못함", "Couldn't load")}
+      <span className="block text-muted">{quoteErrorText(q.error, lang)}</span>
     </p>
   ) : (
     <>
-      <p className="mt-1 text-xl font-extrabold tracking-tight tabular-nums">{fmtPrice(q, q.latest.close)}</p>
+      <p className="mt-1 text-xl font-extrabold tracking-tight tabular-nums">{fmtPrice(q, q.latest.close, lang)}</p>
       <Change pct={q.latest.changePct} className="text-xs" />
       <Spark values={q.history.map((b) => b.close)} className="mt-1 h-9 w-full" />
       <p className="text-[11px] text-muted">
-        {fmtDay(q.latest.date)} 종가{q.country === "US" && q.kind !== "fx" ? " (미국)" : ""}
-        {q.warning ? " · 저장된 값" : ""}
+        {t(`${fmtDay(q.latest.date)} 종가`, `Close ${fmtDay(q.latest.date)}`)}
+        {q.country === "US" && q.kind !== "fx" ? t(" (미국)", " (US)") : ""}
+        {q.warning ? t(" · 저장된 값", " · saved value") : ""}
       </p>
     </>
   );
@@ -86,8 +104,8 @@ export function MarketTile({ q, label, href }: { q: Quote | undefined; label?: s
   const cls = "block rounded-xl bg-soft p-3 transition-colors hover:bg-accent-soft";
   const inner = (
     <>
-      <p className="truncate text-xs font-semibold text-muted" title={label ?? q?.label}>
-        {label ?? q?.label}
+      <p className="truncate text-xs font-semibold text-muted" title={name}>
+        {name}
       </p>
       {body}
     </>
@@ -96,35 +114,45 @@ export function MarketTile({ q, label, href }: { q: Quote | undefined; label?: s
 }
 
 export function useQuote(id: string) {
+  const { errorText } = useApp();
   const { state } = useApi<Quote>(`/api/quotes/item?id=${encodeURIComponent(id)}`);
-  return state.status === "ok" ? state.data.data : state.status === "error" ? ({ error: { message: state.error.message, hint: "" } } as Partial<Quote>) : undefined;
+  return state.status === "ok"
+    ? state.data.data
+    : state.status === "error"
+      ? ({ error: { message: errorText(state.error, "시세를 불러오지 못했습니다.", "Couldn't load the price."), hint: "" } } as Partial<Quote>)
+      : undefined;
 }
 
 export const stockHref = (id: string) => `/stock/${encodeURIComponent(id)}`;
 
+/** 종목 이름: 미국 종목은 한국어 화면에서 한글 이름(alias), 영어 화면에서 영문 이름(name) */
+export const stockTitle = (q: Partial<Pick<Quote, "alias" | "name">> | undefined, code: string, lang: Lang) =>
+  (lang === "en" ? (q?.name ?? q?.alias) : (q?.alias ?? q?.name)) ?? code;
+
 /** 종목 한 줄: 이름 · 코드 · 추세선 · 종가 · 등락 · 별표. 누르면 종목 상세 화면 */
 export function StockRow({ id }: { id: string }) {
+  const { t, lang } = useApp();
   const q = useQuote(id);
   const [market, code] = id.split(":");
-  const title = q?.alias ?? q?.name ?? code;
+  const title = stockTitle(q, code, lang);
   return (
     <li className="flex items-center gap-1">
       <Link href={stockHref(id)} className="-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-2.5 hover:bg-soft">
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-bold">{title}</p>
-          <Meta nowrap className="text-xs text-muted" items={[code, market === "US" ? "미국" : market, q?.alias && q.name]} />
+          <Meta nowrap className="text-xs text-muted" items={[code, marketName(market, lang), lang !== "en" && q?.alias && q.name]} />
         </div>
         {!q ? (
           <div className="skeleton h-8 w-28 rounded" />
         ) : q.error || !q.latest ? (
-          <span className="max-w-40 truncate text-xs text-bad" title={q.error?.hint || q.error?.message}>
-            {q.error?.message ?? "데이터 없음"}
+          <span className="max-w-40 truncate text-xs text-bad" title={quoteHint(q.error, lang) || quoteErrorText(q.error, lang)}>
+            {quoteErrorText(q.error, lang) ?? t("데이터 없음", "No data")}
           </span>
         ) : (
           <>
             <Spark values={(q.history ?? []).map((b) => b.close)} className="hidden h-8 w-16 sm:block" />
             <div className="w-28 text-right">
-              <p className="text-sm font-bold tabular-nums">{fmtPrice(q as Quote, q.latest.close)}</p>
+              <p className="text-sm font-bold tabular-nums">{fmtPrice(q as Quote, q.latest.close, lang)}</p>
               <Change pct={q.latest.changePct} className="text-xs" />
             </div>
           </>

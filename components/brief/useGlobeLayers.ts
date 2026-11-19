@@ -2,6 +2,7 @@
 // 둘러보기 화면의 재미 레이어(위성·지진·비행기): 켜기/끄기(브라우저에 기억) + 자료 받기.
 // 둘러보기 중이고 켜져 있을 때만 서버에 묻는다. 비행기는 구독자일 때만 묻는다(서버도 다시 확인).
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useApp } from "@/components/providers/AppProvider";
 import { useApi } from "@/lib/client/hooks";
 import { FLIGHT_REFRESH_SEC, fromTuple, type Flight } from "@/lib/layers/flights";
 import type { FlightsResponse } from "@/lib/layers/flights-service";
@@ -78,12 +79,13 @@ export interface LayerState<T> {
 
 function useLayer<T>(enabled: boolean, url: string): LayerState<T> {
   const { state, reload } = useApi<T>(enabled ? url : null);
+  const { errorText } = useApp();
   const [kept, setKept] = useState<T | null>(null);
   if (state.status === "ok" && state.data.data !== kept) setKept(state.data.data);
   return {
     data: enabled ? kept : null,
     loading: enabled && state.status === "loading" && kept === null,
-    error: enabled && state.status === "error" ? state.error.message : null,
+    error: enabled && state.status === "error" ? errorText(state.error, "자료를 받지 못했습니다.", "Couldn't load the data.") : null,
     reload,
   };
 }

@@ -231,6 +231,14 @@ test.describe("globe explore mode (2026-11-16)", () => {
   const globe = (page: Page) => page.getByRole("region", { name: "지구본" });
   const enter = (page: Page) => page.getByRole("button", { name: "전체 화면으로 둘러보기" });
   const exit = (page: Page) => page.getByRole("button", { name: "둘러보기 끝내기" });
+  /** 지구본 그림 영역을 마우스 왼쪽 버튼으로 누른다 (불러오는 중 자리 표시가 아니라 지구본이 그 자리에 뜬 뒤) */
+  const clickGlobe = async (page: Page) => {
+    const { x, y } = vpCenter(page);
+    await expect
+      .poll(() => page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest("[data-globe-surface]"), [x, y]), { timeout: 20_000 })
+      .toBe(true);
+    await page.mouse.click(x, y);
+  };
 
   test("start screen: whole globe, no country selected; closing a card goes back to that state", async ({ page }) => {
     await page.goto("/");
@@ -262,79 +270,172 @@ test.describe("globe explore mode (2026-11-16)", () => {
     expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
   });
 
-  test("auto-rotate starts on entering, stops on input, resumes after 30 s idle, and can be turned off", async ({ page }) => {
+  test("auto-rotate: starts on entering; only a left click on the globe stops it; no idle resume; on/off toggle", async ({ page }) => {
     await page.clock.install();
     await page.goto("/?country=");
     const section = globe(page);
     await expect(section).toHaveAttribute("data-auto-rotate", "off"); // 대시보드에서는 돌지 않음
     await enter(page).click();
     await expect(section).toHaveAttribute("data-auto-rotate", "on"); // 들어가자마자 회전
-    await page.mouse.click(vpCenter(page).x, vpCenter(page).y); // 화면 클릭 → 멈추고 30초 셈
-    await expect(section).toHaveAttribute("data-auto-rotate", "off");
-    // 가짜 시계도 실제 시간만큼 흐르므로(느린 CI에서는 몇 초) 30초 경계 바로 앞을 재지 않고 넉넉히 둔다
-    await page.clock.fastForward(20_000);
-    await expect(section).toHaveAttribute("data-auto-rotate", "off");
-    await page.clock.fastForward(11_000);
+    const { x, y } = vpCenter(page);
+    await clickGlobe(page); // 먼저 지구본이 뜬 것을 확인하려고 한 번 눌러 멈추고
+    await page.keyboard.press("Space"); // 다시 돌린다
     await expect(section).toHaveAttribute("data-auto-rotate", "on");
-    const toggle = page.getByRole("button", { name: "자동 회전" });
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(section).toHaveAttribute("data-auto-rotate", "off");
-    await page.clock.fastForward(61_000);
-    await expect(section).toHaveAttribute("data-auto-rotate", "off");
-    await toggle.click(); // 다시 켜면 바로 회전
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 400); // 휠 확대·축소로는 멈추지 않음
+    await page.mouse.click(x, y, { button: "right" }); // 오른쪽 버튼도 아님
+    await page.keyboard.press("ArrowLeft"); // 키보드도 아님
+    await page.getByRole("button", { name: "확대" }).click(); // 조작 버튼도 아님
     await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    await clickGlobe(page); // 지구본 왼쪽 클릭 → 멈춤
+    await expect(section).toHaveAttribute("data-auto-rotate", "off");
+    await page.clock.fastForward(61_000); // 조작이 없어도 저절로 다시 돌지 않음
+    await expect(section).toHaveAttribute("data-auto-rotate", "off");
+
+    // 자동 회전 켜기/끄기는 레이어 패널의 '설정'에 있다 (회전 버튼과 헷갈리지 않게)
+    await expect(page.getByRole("button", { name: "자동 회전" })).toHaveCount(0);
+    await page.getByRole("button", { name: "지구본 레이어" }).click();
+    const toggle = page.getByRole("checkbox", { name: /자동 회전/ });
+    await toggle.uncheck(); // 끄기 → 멈춘 그대로
+    await expect(section).toHaveAttribute("data-auto-rotate", "off");
+    await toggle.check(); // 켜면 바로 회전
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    await toggle.uncheck(); // 회전 중에 끄면 바로 멈춤
+    await expect(section).toHaveAttribute("data-auto-rotate", "off");
     await exit(page).click();
-    await expect(page.getByRole("button", { name: "자동 회전" })).toHaveCount(0); // 대시보드에서는 자동 회전 없음
+    await enter(page).click();
+    await expect(section).toHaveAttribute("data-auto-rotate", "off"); // 꺼 두면 들어가도 돌지 않음
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("checkbox", { name: /자동 회전/ })).toHaveCount(0); // 대시보드에는 없음
   });
 
-  test("rotate button starts/stops at once and follows the real state when user input stops the rotation", async ({ page }) => {
-    await page.clock.install();
+  test("rotate button and Space bar start/stop at once and follow the real state", async ({ page }) => {
     await page.goto("/?country=");
     const section = globe(page);
     await enter(page).click();
     const spin = page.getByRole("button", { name: "지구본 회전" });
     await expect(spin).toHaveAttribute("aria-pressed", "true"); // 들어가자마자 회전 중 → ⏸
-    await spin.click(); // 회전 중에 누르면 멈춤
+    await spin.click(); // 회전 중에 누르면 멈춤 (포커스는 이 버튼에)
     await expect(spin).toHaveAttribute("aria-pressed", "false");
-    await expect(section).toHaveAttribute("data-auto-rotate", "off");
-    await spin.click(); // 멈춘 상태에서 누르면 바로 회전
+    await page.keyboard.press("Space"); // 스페이스바: 한 번만 바뀐다 (포커스된 버튼이 또 눌리지 않음)
     await expect(spin).toHaveAttribute("aria-pressed", "true");
     await expect(section).toHaveAttribute("data-auto-rotate", "on");
-    await page.mouse.click(vpCenter(page).x, vpCenter(page).y); // 내가 조작해서 멈추면 버튼도 ▶로
-    await expect(spin).toHaveAttribute("aria-pressed", "false");
-    await page.clock.fastForward(31_000); // 자동 회전 켜짐: 30초 뒤 다시 회전, 버튼도 ⏸로
-    await expect(spin).toHaveAttribute("aria-pressed", "true");
-
-    await page.getByRole("button", { name: "자동 회전" }).click(); // 자동 회전 끔 → 멈춤
-    await expect(spin).toHaveAttribute("aria-pressed", "false");
-    await spin.click(); // 자동 회전이 꺼져 있어도 버튼으로는 바로 회전
-    await expect(section).toHaveAttribute("data-auto-rotate", "on");
-    await page.mouse.click(vpCenter(page).x, vpCenter(page).y);
-    await expect(spin).toHaveAttribute("aria-pressed", "false");
-    await page.clock.fastForward(61_000); // 자동 회전이 꺼져 있으니 다시 돌지 않음
+    await page.keyboard.press("Space");
     await expect(section).toHaveAttribute("data-auto-rotate", "off");
+    await page.keyboard.press("Space");
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    await clickGlobe(page); // 지구본을 눌러 멈추면 버튼도 ▶로
     await expect(spin).toHaveAttribute("aria-pressed", "false");
+    await page.getByRole("button", { name: "지구본 레이어" }).click();
+    await page.getByRole("checkbox", { name: /자동 회전/ }).uncheck(); // 자동 회전을 꺼도
+    await page.keyboard.press("Escape"); // 나갔다가 다시 들어오면 (자동 회전 꺼짐) 멈춘 채로 시작
+    await enter(page).click();
+    await page.keyboard.press("Space"); // 스페이스바·버튼으로는 바로 회전
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
   });
 
-  test("choosing fun layers does not stop the rotation; touching the globe still does", async ({ page }) => {
+  test("touch: one-finger drag on the globe stops the rotation, a two-finger pinch does not", async ({ page }) => {
+    await page.goto("/?country=");
+    await enter(page).click();
+    const section = globe(page);
+    const { x, y } = vpCenter(page);
+    await expect
+      .poll(() => page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest("[data-globe-surface]"), [x, y]), { timeout: 20_000 })
+      .toBe(true);
+    /** 지구본 위에서 손가락 포인터 이벤트를 보낸다 (헤드리스 Chrome에는 실제 터치 화면이 없음) */
+    const touch = (type: string, id: number, dx: number, dy = 0) =>
+      page.evaluate(
+        ([type, id, px, py]) => {
+          const el = document.elementFromPoint(px as number, py as number)!;
+          el.dispatchEvent(new PointerEvent(type as string, { pointerType: "touch", pointerId: id as number, clientX: px as number, clientY: py as number, bubbles: true }));
+        },
+        [type, id, x + dx, y + dy],
+      );
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    // 두 손가락 확대·축소: 계속 회전
+    await touch("pointerdown", 11, 0);
+    await touch("pointerdown", 12, 40);
+    await touch("pointermove", 11, -30);
+    await touch("pointermove", 12, 80);
+    await touch("pointerup", 11, -30);
+    await touch("pointerup", 12, 80);
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    // 살짝 닿기만 하면 아님
+    await touch("pointerdown", 13, 0);
+    await touch("pointermove", 13, 3);
+    await touch("pointerup", 13, 3);
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    // 한 손가락으로 끌기: 멈춤
+    await touch("pointerdown", 14, 0);
+    await touch("pointermove", 14, 30, 10);
+    await touch("pointerup", 14, 30, 10);
+    await expect(section).toHaveAttribute("data-auto-rotate", "off");
+  });
+
+  test("shortcut help (?) lists the keys; Esc closes only the help; +/- zoom keys keep rotating", async ({ page }) => {
+    await page.goto("/?country=");
+    await enter(page).click();
+    const section = globe(page);
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    await page.keyboard.press("Shift+Slash");
+    const help = page.getByRole("dialog", { name: "단축키" });
+    await expect(help).toBeVisible();
+    for (const k of ["스페이스바", "S", "E", "+", "?", "Esc"]) await expect(help.getByText(k, { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape"); // 안내만 닫힘
+    await expect(help).toHaveCount(0);
+    await expect(exit(page)).toBeVisible(); // 둘러보기는 그대로
+    await page.keyboard.press("Equal");
+    await page.keyboard.press("Minus");
+    await expect(section).toHaveAttribute("data-auto-rotate", "on"); // 확대·축소 단축키로는 멈추지 않음
+    const vp = page.viewportSize()!;
+    if (vp.width >= 768) {
+      await page.getByRole("button", { name: "단축키 보기" }).click(); // 넓은 화면: ⌨ 버튼으로도 연다
+      await expect(help).toBeVisible();
+      await help.getByRole("button", { name: "단축키 안내 닫기" }).click();
+      await expect(help).toHaveCount(0);
+    } else {
+      await expect(page.getByRole("button", { name: "단축키 보기" })).toBeHidden(); // 휴대폰: 키보드가 없으니 버튼 없음
+    }
+  });
+
+  test("layer shortcuts S/E/F toggle satellites, earthquakes, flights without stopping the rotation", async ({ page }) => {
     await page.goto("/?country=");
     await enter(page).click();
     const section = globe(page);
     await expect(section).toHaveAttribute("data-auto-rotate", "on");
     await page.getByRole("button", { name: "지구본 레이어" }).click();
     const panel = page.getByRole("group", { name: "지구본 레이어" });
-    await panel.getByRole("checkbox", { name: /지진/ }).check();
-    await panel.getByRole("checkbox", { name: /위성/ }).check();
-    await panel.getByRole("checkbox", { name: /위성/ }).uncheck();
-    await panel.getByRole("button", { name: "레이어 닫기" }).click();
-    await expect(section).toHaveAttribute("data-auto-rotate", "on"); // 고르는 동안에도 계속 회전
-    await page.mouse.click(vpCenter(page).x, vpCenter(page).y); // 지구본을 직접 누르면 멈춤
+    const sat = panel.getByRole("checkbox", { name: /위성/ });
+    const quake = panel.getByRole("checkbox", { name: /지진/ });
+    const flight = panel.getByRole("checkbox", { name: /비행기/ });
+    await expect(sat).toHaveAttribute("aria-keyshortcuts", "S");
+    await page.keyboard.press("s");
+    await expect(sat).toBeChecked();
+    await page.keyboard.press("e");
+    await expect(quake).toBeChecked();
+    if (!FLIGHTS_SUBSCRIBERS_ONLY) {
+      await page.keyboard.press("f");
+      await expect(flight).toBeChecked();
+      await page.keyboard.press("f");
+      await expect(flight).not.toBeChecked();
+    }
+    await page.keyboard.press("s");
+    await expect(sat).not.toBeChecked();
+    await quake.uncheck(); // 패널에서 직접 고르는 것도 회전을 멈추지 않음
+    await page.keyboard.press("e"); // 체크박스에 포커스가 있어도 글자 단축키는 동작
+    await expect(quake).toBeChecked();
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    // 좁은 화면: 패널은 화면 아래 시트라 지구본 가운데를 가리지 않는다
+    const box = (await panel.boundingBox())!;
+    const vp = page.viewportSize()!;
+    if (vp.width < 640) expect(box.y).toBeGreaterThan(vp.height / 2);
+    else expect(box.x).toBeLessThan(vp.width / 2);
+    await clickGlobe(page); // 지구본을 직접 누르면 멈춤
     await expect(section).toHaveAttribute("data-auto-rotate", "off");
   });
 
   test("fun layers (satellites, earthquakes) exist only in explore; offline failures are shown, not faked; choice is remembered", async ({ page, request }) => {
+    test.slow(); // 지구본을 두 번(새로고침 전후) 그린다 — CPU로 그리는 헤드리스에서는 동시 실행 시 1분 가까이 걸린다
     const quakes = await request.get("/api/layers/earthquakes");
     expect(quakes.status()).toBe(503);
     expect((await quakes.json()).error.code).toBe("LAYERS_OFFLINE");
@@ -357,13 +458,13 @@ test.describe("globe explore mode (2026-11-16)", () => {
     await expect(status.getByText(/지진 자료를 불러오지 못함/)).toBeVisible({ timeout: 15_000 });
     await expect(status.getByText(/LAYERS_OFFLINE/).first()).toBeVisible();
     await sat.check();
-    await expect(status.getByText(/위성 자료를 불러오지 못함/)).toBeVisible();
+    await expect(status.getByText(/위성 자료를 불러오지 못함/)).toBeVisible({ timeout: 15_000 });
 
     await exit(page).click();
     await expect(status).toHaveCount(0); // 둘러보기 밖에서는 레이어 표시 없음
     await page.reload();
     await enter(page).click();
-    await expect(status.getByText(/지진 자료를 불러오지 못함/)).toBeVisible(); // 켠 상태 기억
+    await expect(status.getByText(/지진 자료를 불러오지 못함/)).toBeVisible({ timeout: 15_000 }); // 켠 상태 기억
     await layersBtn.click();
     await expect(eq).toBeChecked();
     await eq.uncheck();
@@ -425,3 +526,77 @@ function vpCenter(page: Page) {
   const vp = page.viewportSize()!;
   return { x: Math.round(vp.width / 2), y: Math.round(vp.height / 2) };
 }
+
+test.describe("display language (2026-11-19)", () => {
+  /** 화면 글자에서 한국어를 찾는다. 언어 이름(한국어)과 한국어 원문을 일부러 보여 주는 곳([lang=ko])은 뺀다 */
+  const koreanLeft = (page: Page) =>
+    page.evaluate(() => {
+      const out: string[] = [];
+      const walk = document.createTreeWalker(document.querySelector("main")!, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const el = n.parentElement!;
+        if (!/[가-힣]/.test(n.textContent ?? "") || el.closest('[lang="ko"], option') || !el.checkVisibility()) continue;
+        out.push(n.textContent!.trim());
+      }
+      return out.filter((s) => s !== "한국어");
+    });
+
+  test("top-bar switch turns screens English, is remembered, and Settings switches back", async ({ page }) => {
+    await withoutGlobe(page);
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "표시 언어 변경" }).click();
+    await page.getByRole("menuitemradio", { name: "English" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("navigation", { name: "Main menu" })).not.toContainText(/[가-힣]/);
+
+    for (const path of ["/", "/?country=JP", "/?country=KR&tab=market", "/settings", "/news", "/market", "/feed", "/notifications", "/interests", "/briefing", "/login", "/signup", "/credits"]) {
+      await page.goto(path);
+      await expect(page.getByRole("navigation", { name: "Main menu" })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      expect(await koreanLeft(page), path).toEqual([]);
+    }
+
+    await page.goto("/settings");
+    await page.getByLabel(/Display language/).selectOption("ko");
+    await expect(page.getByRole("heading", { level: 1, name: "설정" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "ko");
+  });
+
+  test("legal documents stay Korean and say so in English mode", async ({ page }) => {
+    await withoutGlobe(page);
+    await page.goto("/privacy");
+    await page.getByRole("button", { name: "표시 언어 변경" }).click();
+    await page.getByRole("menuitemradio", { name: "English" }).click();
+    await expect(page.getByText("This document is available in Korean only.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "개인정보 처리방침" })).toBeVisible();
+  });
+});
+
+test.describe("header (2026-11-19)", () => {
+  test("bell opens a menu with 'view notifications' and 'mark all read'", async ({ page }) => {
+    await withoutGlobe(page);
+    await page.goto("/news");
+    await page.getByRole("button", { name: /^알림/ }).click();
+    const menu = page.getByRole("menu", { name: "알림" });
+    await expect(menu.getByText("새 알림이 없습니다")).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "모두 읽음" })).toBeDisabled(); // 시연 모드: 읽지 않은 알림 0개
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await page.getByRole("button", { name: /^알림/ }).click();
+    await menu.getByRole("menuitem", { name: "알림 보기" }).click();
+    await expect(page).toHaveURL(/\/notifications$/);
+    await expect(page.getByRole("button", { name: "모두 읽음" })).toBeVisible(); // 알림 화면에도 있음
+  });
+
+  test("demo mode has no login: the header shows no login / sign-up buttons; the forms say they are previews", async ({ page }) => {
+    await withoutGlobe(page);
+    await page.goto("/news");
+    const header = page.getByRole("banner");
+    await expect(header.getByRole("link", { name: "로그인" })).toHaveCount(0);
+    await expect(header.getByRole("link", { name: "회원가입" })).toHaveCount(0);
+    await expect(header.getByRole("button", { name: "시연 데이터 안내" })).toBeVisible();
+    await page.goto("/signup");
+    await expect(page.getByRole("note")).toContainText("양식 미리보기");
+  });
+});

@@ -3,21 +3,38 @@
 import Link from "next/link";
 import { type ReactNode, useId, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import type { Lang } from "@/lib/contracts/ai";
 import { useApi } from "@/lib/client/hooks";
-import { COUNTRY_BY_CODE } from "@/lib/countries";
-import type { Quote, QuoteBar } from "@/lib/quotes/types";
+import { countryName } from "@/lib/countries";
+import { quoteLabel, type Quote, type QuoteBar } from "@/lib/quotes/types";
+import { useApp } from "../providers/AppProvider";
 import { Flag } from "../shared/Flag";
 import { Meta } from "../shared/ui";
-import { Change, fmtDate, fmtNum, fmtPrice, Pending } from "./market";
+import { Change, fmtDate, fmtNum, fmtPrice, marketName, Pending, quoteErrorText, quoteHint, quoteWarningText, stockTitle } from "./market";
 import { StarButton } from "./Star";
 
 const RANGES = [
-  { days: 20, label: "1개월" },
-  { days: 60, label: "3개월" },
+  { days: 20, label: { ko: "1개월", en: "1M" } },
+  { days: 60, label: { ko: "3개월", en: "3M" } },
 ] as const;
 
-const won = (n: number | null | undefined) =>
-  n == null ? "–" : n >= 1e12 ? `${fmtNum(n / 1e12)}조원` : n >= 1e8 ? `${fmtNum(n / 1e8, 0)}억원` : `${fmtNum(n, 0)}원`;
+/** 원화 큰 금액: 한국어는 조원·억원, 영어는 ₩ + T(조)·B(10억)·M(백만) */
+const won = (n: number | null | undefined, lang: Lang) =>
+  n == null
+    ? "–"
+    : lang === "en"
+      ? n >= 1e12
+        ? `₩${fmtNum(n / 1e12, 2, lang)}T`
+        : n >= 1e9
+          ? `₩${fmtNum(n / 1e9, 1, lang)}B`
+          : n >= 1e6
+            ? `₩${fmtNum(n / 1e6, 0, lang)}M`
+            : `₩${fmtNum(n, 0, lang)}`
+      : n >= 1e12
+        ? `${fmtNum(n / 1e12)}조원`
+        : n >= 1e8
+          ? `${fmtNum(n / 1e8, 0)}억원`
+          : `${fmtNum(n, 0)}원`;
 
 function Stat({ label, value, sub }: { label: string; value: React.ReactNode; sub?: React.ReactNode }) {
   return (
@@ -30,6 +47,7 @@ function Stat({ label, value, sub }: { label: string; value: React.ReactNode; su
 }
 
 function BigChart({ q, bars }: { q: Quote; bars: QuoteBar[] }) {
+  const { lang } = useApp();
   const gid = useId();
   const up = bars.length > 1 ? bars.at(-1)!.close >= bars[0].close : true;
   const color = up ? "var(--color-rise)" : "var(--color-fall)";
@@ -53,7 +71,7 @@ function BigChart({ q, bars }: { q: Quote; bars: QuoteBar[] }) {
             tickLine={false}
             axisLine={false}
             width={72}
-            tickFormatter={(v: number) => fmtNum(v, q.currency === "KRW" && q.kind === "stock" ? 0 : v >= 1000 ? 0 : 2)}
+            tickFormatter={(v: number) => fmtNum(v, q.currency === "KRW" && q.kind === "stock" ? 0 : v >= 1000 ? 0 : 2, lang)}
           />
           <Tooltip
             cursor={{ stroke: "var(--color-muted)", strokeDasharray: "3 3" }}
@@ -63,7 +81,7 @@ function BigChart({ q, bars }: { q: Quote; bars: QuoteBar[] }) {
               return (
                 <div className="rounded-xl border border-line bg-white px-3 py-2 text-sm shadow-panel">
                   <p className="text-xs text-muted">{fmtDate(b.date)}</p>
-                  <p className="font-extrabold tabular-nums">{fmtPrice(q, b.close)}</p>
+                  <p className="font-extrabold tabular-nums">{fmtPrice(q, b.close, lang)}</p>
                   <Change pct={b.changePct} abs={b.change} q={q} className="text-xs" />
                 </div>
               );
@@ -77,19 +95,23 @@ function BigChart({ q, bars }: { q: Quote; bars: QuoteBar[] }) {
 }
 
 export function StockDetail({ id }: { id: string }) {
+  const { t, lang, errorText } = useApp();
   const [days, setDays] = useState<20 | 60>(60);
   const { state, reload } = useApi<Quote>(`/api/quotes/item?id=${encodeURIComponent(id)}&days=${days}`);
   const q = state.status === "ok" ? state.data.data : null;
   const country = q?.country ?? (id.startsWith("US:") ? "US" : "KR");
-  const countryName = COUNTRY_BY_CODE.get(country)?.name_ko ?? country;
-  const title = q ? (q.kind === "stock" ? (q.alias ?? q.name ?? q.code) : q.label) : id.split(":").at(-1);
+  const cName = countryName(country, lang);
+  const title = q ? (q.kind === "stock" ? stockTitle(q, q.code, lang) : quoteLabel(q, lang)) : id.split(":").at(-1);
   const subtitle: ReactNode[] = q
     ? q.kind === "stock"
-      ? [q.code, q.market === "US" ? "미국" : q.market, q.alias && q.name]
+      ? [q.code, marketName(q.market, lang), lang !== "en" && q.alias && q.name]
       : q.kind === "fx"
-        ? ["환율", "1달러당 원"]
-        : ["지수", q.name && q.name !== q.label && q.name]
+        ? [t("환율", "Exchange rate"), t("1달러당 원", "KRW per USD")]
+        : [t("지수", "Index"), q.name && q.name !== q.label && q.name !== q.label_en && q.name]
     : [];
+  const price = (n: number | null | undefined) => (q ? fmtPrice(q, n, lang) : "–");
+  const rangeLabel = days === 20 ? t("1개월", "1M") : t("3개월", "3M");
+  const hint = quoteHint(q?.error, lang);
   const bars = q?.history ?? [];
   const hi = bars.length ? Math.max(...bars.map((b) => b.high ?? b.close)) : null;
   const lo = bars.length ? Math.min(...bars.map((b) => b.low ?? b.close)) : null;
@@ -101,7 +123,7 @@ export function StockDetail({ id }: { id: string }) {
       <Link href={`/?country=${country}&tab=market`} className="inline-flex items-center gap-2 text-sm font-semibold text-ink-2 hover:text-accent">
         <span aria-hidden>←</span>
         <Flag code={country} className="h-4 w-6" />
-        {countryName} 지구본으로
+        {t(`${cName} 지구본으로`, `Back to ${cName} on the globe`)}
       </Link>
 
       {/* 머리: 이름 · 관심 · 가격 */}
@@ -116,10 +138,13 @@ export function StockDetail({ id }: { id: string }) {
           </div>
           {q?.latest && (
             <div className="text-right">
-              <p className="text-4xl font-extrabold tracking-tight tabular-nums">{fmtPrice(q, q.latest.close)}</p>
+              <p className="text-4xl font-extrabold tracking-tight tabular-nums">{price(q.latest.close)}</p>
               <Change pct={q.latest.changePct} abs={q.latest.change} q={q} className="text-base" />
               <p className="mt-1 text-xs text-muted">
-                {fmtDate(q.latest.date)} 종가{usDate ? " (미국 거래일)" : ""} · 일별 종가, 실시간 아님
+                {t(
+                  `${fmtDate(q.latest.date)} 종가${usDate ? " (미국 거래일)" : ""} · 일별 종가, 실시간 아님`,
+                  `Close ${fmtDate(q.latest.date)}${usDate ? " (US trading day)" : ""} · daily close, not real-time`,
+                )}
               </p>
             </div>
           )}
@@ -127,29 +152,40 @@ export function StockDetail({ id }: { id: string }) {
 
         {state.status === "error" ? (
           <div className="mt-6">
-            <Pending title="종목 정보를 불러오지 못했습니다">{state.error.message}</Pending>
+            <Pending title={t("종목 정보를 불러오지 못했습니다", "Couldn't load this stock")}>
+              {errorText(state.error, "종목 정보를 불러오지 못했습니다.", "Please try again.")}
+            </Pending>
             <button onClick={reload} className="mt-3 rounded-full px-4 py-2 text-sm font-bold ring-1 ring-line hover:bg-soft">
-              다시 시도
+              {t("다시 시도", "Try again")}
             </button>
           </div>
         ) : !q ? (
           <div className="mt-6 space-y-3">
             <div className="skeleton h-[360px] rounded-2xl" />
-            <p className="text-center text-xs text-muted">처음 보는 기간은 KRX에서 날짜별로 받아 30초 정도 걸릴 수 있습니다.</p>
+            <p className="text-center text-xs text-muted">
+              {t(
+                "처음 보는 기간은 KRX에서 날짜별로 받아 30초 정도 걸릴 수 있습니다.",
+                "A new period is fetched from KRX day by day and can take about 30 seconds.",
+              )}
+            </p>
           </div>
         ) : q.error || !q.latest ? (
           <div className="mt-6">
-            <Pending title="데이터를 받지 못했습니다">
-              {q.error?.message}
-              {q.error?.hint && <span className="block">{q.error.hint}</span>}
+            <Pending title={t("데이터를 받지 못했습니다", "No data received")}>
+              {quoteErrorText(q.error, lang)}
+              {hint && <span className="block">{hint}</span>}
             </Pending>
           </div>
         ) : (
           <>
-            {q.warning && <p className="mt-4 rounded-xl bg-warn-soft px-3 py-2 text-xs text-warn">새로 받지 못해 저장된 값을 보여줍니다. {q.warning.message}</p>}
+            {q.warning && (
+              <p className="mt-4 rounded-xl bg-warn-soft px-3 py-2 text-xs text-warn">
+                {t(`새로 받지 못해 저장된 값을 보여줍니다. ${quoteWarningText(q.warning, lang)}`, "Couldn't fetch new data, so saved values are shown.")}
+              </p>
+            )}
             <div className="mt-6 flex items-center justify-between">
-              <h2 className="text-lg font-extrabold">가격 흐름</h2>
-              <div role="group" aria-label="기간" className="flex rounded-full bg-soft p-1">
+              <h2 className="text-lg font-extrabold">{t("가격 흐름", "Price trend")}</h2>
+              <div role="group" aria-label={t("기간", "Period")} className="flex rounded-full bg-soft p-1">
                 {RANGES.map((r) => (
                   <button
                     key={r.days}
@@ -157,7 +193,7 @@ export function StockDetail({ id }: { id: string }) {
                     aria-pressed={days === r.days}
                     className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${days === r.days ? "bg-white text-accent shadow-card" : "text-muted hover:text-ink"}`}
                   >
-                    {r.label}
+                    {r.label[lang]}
                   </button>
                 ))}
               </div>
@@ -173,36 +209,45 @@ export function StockDetail({ id }: { id: string }) {
         <>
           {/* 주요 수치 */}
           <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="시가" value={fmtPrice(q, q.latest.open)} />
-            <Stat label="고가" value={fmtPrice(q, q.latest.high)} />
-            <Stat label="저가" value={fmtPrice(q, q.latest.low)} />
-            {q.kind === "fx" ? <Stat label="전일 대비" value={<Change pct={q.latest.changePct} abs={q.latest.change} q={q} />} /> : <Stat label="거래량" value={fmtNum(q.latest.volume, 0)} sub={q.kind === "stock" ? "주" : undefined} />}
-            {q.country === "KR" && q.kind !== "fx" && <Stat label="거래대금" value={won(q.latest.value)} />}
-            {q.country === "KR" && q.kind === "stock" && <Stat label="시가총액" value={won(q.latest.marketCap)} />}
-            <Stat label={`기간 최고 (${days === 20 ? "1개월" : "3개월"})`} value={fmtPrice(q, hi)} />
-            <Stat label={`기간 최저 (${days === 20 ? "1개월" : "3개월"})`} value={fmtPrice(q, lo)} />
-            <Stat label="기간 등락률" value={<Change pct={periodPct == null ? null : +periodPct.toFixed(2)} />} sub={bars.length ? `${fmtDate(bars[0].date)} 종가 대비` : undefined} />
+            <Stat label={t("시가", "Open")} value={price(q.latest.open)} />
+            <Stat label={t("고가", "High")} value={price(q.latest.high)} />
+            <Stat label={t("저가", "Low")} value={price(q.latest.low)} />
+            {q.kind === "fx" ? (
+              <Stat label={t("전일 대비", "Change")} value={<Change pct={q.latest.changePct} abs={q.latest.change} q={q} />} />
+            ) : (
+              <Stat label={t("거래량", "Volume")} value={fmtNum(q.latest.volume, 0, lang)} sub={q.kind === "stock" ? t("주", "shares") : undefined} />
+            )}
+            {q.country === "KR" && q.kind !== "fx" && <Stat label={t("거래대금", "Trading value")} value={won(q.latest.value, lang)} />}
+            {q.country === "KR" && q.kind === "stock" && <Stat label={t("시가총액", "Market cap")} value={won(q.latest.marketCap, lang)} />}
+            <Stat label={t(`기간 최고 (${rangeLabel})`, `Period high (${rangeLabel})`)} value={price(hi)} />
+            <Stat label={t(`기간 최저 (${rangeLabel})`, `Period low (${rangeLabel})`)} value={price(lo)} />
+            <Stat
+              label={t("기간 등락률", "Period change")}
+              value={<Change pct={periodPct == null ? null : +periodPct.toFixed(2)} />}
+              sub={bars.length ? t(`${fmtDate(bars[0].date)} 종가 대비`, `vs. close on ${fmtDate(bars[0].date)}`) : undefined}
+            />
           </section>
 
           {/* 일별 가격표 */}
           <section className="rounded-3xl bg-white p-5 shadow-card sm:p-7">
             <div className="flex items-baseline justify-between">
-              <h2 className="text-lg font-extrabold">일별 가격</h2>
+              <h2 className="text-lg font-extrabold">{t("일별 가격", "Daily prices")}</h2>
               <p className="text-xs text-muted">
-                최근 {bars.length}거래일 · 출처 {q.country === "US" || q.kind === "fx" ? "Alpha Vantage" : "KRX Open API"}
+                {t(`최근 ${bars.length}거래일 · 출처 `, `Last ${bars.length} trading days · Source: `)}
+                {q.country === "US" || q.kind === "fx" ? "Alpha Vantage" : "KRX Open API"}
               </p>
             </div>
             <div className="mt-3 max-h-[560px] overflow-auto rounded-2xl border border-line">
               <table className="w-full min-w-[640px] text-sm tabular-nums">
                 <thead className="sticky top-0 bg-soft text-xs text-muted">
                   <tr>
-                    <th className="px-4 py-2.5 text-left font-semibold">날짜</th>
-                    <th className="px-4 py-2.5 text-right font-semibold">종가</th>
-                    <th className="px-4 py-2.5 text-right font-semibold">전일 대비</th>
-                    <th className="px-4 py-2.5 text-right font-semibold">시가</th>
-                    <th className="px-4 py-2.5 text-right font-semibold">고가</th>
-                    <th className="px-4 py-2.5 text-right font-semibold">저가</th>
-                    {q.kind !== "fx" && <th className="px-4 py-2.5 text-right font-semibold">거래량</th>}
+                    <th className="px-4 py-2.5 text-left font-semibold">{t("날짜", "Date")}</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">{t("종가", "Close")}</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">{t("전일 대비", "Change")}</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">{t("시가", "Open")}</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">{t("고가", "High")}</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">{t("저가", "Low")}</th>
+                    {q.kind !== "fx" && <th className="px-4 py-2.5 text-right font-semibold">{t("거래량", "Volume")}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -212,14 +257,14 @@ export function StockDetail({ id }: { id: string }) {
                     .map((b) => (
                       <tr key={b.date} className="border-t border-line hover:bg-soft/60">
                         <td className="px-4 py-2.5 text-left">{fmtDate(b.date)}</td>
-                        <td className="px-4 py-2.5 text-right font-bold">{fmtPrice(q, b.close)}</td>
+                        <td className="px-4 py-2.5 text-right font-bold">{price(b.close)}</td>
                         <td className="px-4 py-2.5 text-right">
                           <Change pct={b.changePct} abs={b.change} q={q} className="text-xs" />
                         </td>
-                        <td className="px-4 py-2.5 text-right">{fmtPrice(q, b.open)}</td>
-                        <td className="px-4 py-2.5 text-right">{fmtPrice(q, b.high)}</td>
-                        <td className="px-4 py-2.5 text-right">{fmtPrice(q, b.low)}</td>
-                        {q.kind !== "fx" && <td className="px-4 py-2.5 text-right">{fmtNum(b.volume, 0)}</td>}
+                        <td className="px-4 py-2.5 text-right">{price(b.open)}</td>
+                        <td className="px-4 py-2.5 text-right">{price(b.high)}</td>
+                        <td className="px-4 py-2.5 text-right">{price(b.low)}</td>
+                        {q.kind !== "fx" && <td className="px-4 py-2.5 text-right">{fmtNum(b.volume, 0, lang)}</td>}
                       </tr>
                     ))}
                 </tbody>

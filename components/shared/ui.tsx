@@ -3,7 +3,9 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { AnalysisBasis, Lang, MatchType, Relevance } from "@/lib/contracts/ai";
 import type { AnalysisStatus, ArticleCard, Category } from "@/lib/contracts/domain";
-import { LANG_LABEL, relativeTime } from "@/lib/client/format";
+import { relativeTime } from "@/lib/client/format";
+import { translator } from "@/lib/i18n";
+import { useApp } from "@/components/providers/AppProvider";
 import { Thumbnail } from "./Thumbnail";
 
 export type StateKind = "loading" | "empty" | "unsupported" | "delayed" | "pending" | "error";
@@ -59,6 +61,7 @@ export function Meta({ items, className = "", nowrap = false }: { items: ReactNo
 
 /** One component per PRD FR-12 state so each is visually distinct. */
 export function StateBox({ kind, title, children, onRetry }: { kind: StateKind; title: string; children?: ReactNode; onRetry?: () => void }) {
+  const { t } = useApp();
   if (kind === "loading") {
     return (
       <div role="status" aria-label={title} className="space-y-3">
@@ -87,7 +90,7 @@ export function StateBox({ kind, title, children, onRetry }: { kind: StateKind; 
       {children && <div className="mt-1 text-muted">{children}</div>}
       {onRetry && (
         <button onClick={onRetry} className="mt-3 rounded-lg border border-line bg-white px-3 py-1 text-ink hover:bg-soft">
-          다시 시도
+          {t("다시 시도", "Try again")}
         </button>
       )}
     </div>
@@ -110,24 +113,30 @@ export function Pill({ children }: { children: ReactNode; cls?: string }) {
   return <Chip tone="gray">{children}</Chip>;
 }
 
+// 표시 이름 표: 한국어 표(MATCH_LABEL 등)는 그대로 두고, 표시 언어로 고를 때는 matchLabel(type, lang)처럼 함수를 쓴다.
 export const MATCH_LABEL: Record<MatchType, string> = { direct: "직접 관련", indirect: "간접 관련", insufficient: "근거 부족", none: "무관" };
+const MATCH_LABEL_EN: Record<MatchType, string> = { direct: "Direct link", indirect: "Indirect link", insufficient: "Weak evidence", none: "Unrelated" };
+export const matchLabel = (type: MatchType, lang: Lang) => (lang === "en" ? MATCH_LABEL_EN : MATCH_LABEL)[type];
 
 export function MatchBadge({ type, relevance }: { type: MatchType; relevance?: Relevance }) {
+  const { t, lang } = useApp();
   // Neutral blues on purpose: relevance is link clarity, not a risk or price signal (TRD §10.3).
   const tone = type === "direct" ? "blue" : type === "indirect" ? "indigo" : "gray";
   return (
     <Chip tone={tone}>
-      {MATCH_LABEL[type]}
-      {relevance === "medium" && (type === "direct" || type === "indirect") && " · 관련 가능성"}
+      {matchLabel(type, lang)}
+      {relevance === "medium" && (type === "direct" || type === "indirect") && t(" · 관련 가능성", " · Possibly related")}
     </Chip>
   );
 }
 
 const STATUS_LABEL: Record<AnalysisStatus, string> = { ready: "분석 완료", pending: "분석 대기", failed: "분석 실패", disabled: "분석 중지" };
+const STATUS_LABEL_EN: Record<AnalysisStatus, string> = { ready: "Analyzed", pending: "Analysis pending", failed: "Analysis failed", disabled: "Analysis paused" };
 
 export function AnalysisBadge({ status }: { status: AnalysisStatus }) {
+  const { lang } = useApp();
   if (status === "ready") return null;
-  return <Chip tone={status === "pending" ? "blue" : status === "failed" ? "bad" : "gray"}>{STATUS_LABEL[status]}</Chip>;
+  return <Chip tone={status === "pending" ? "blue" : status === "failed" ? "bad" : "gray"}>{(lang === "en" ? STATUS_LABEL_EN : STATUS_LABEL)[status]}</Chip>;
 }
 
 export const BASIS_LABEL: Record<AnalysisBasis, string> = {
@@ -135,16 +144,26 @@ export const BASIS_LABEL: Record<AnalysisBasis, string> = {
   excerpt: "제공된 발췌 기반 분석",
   title_only: "제목만 기반 분석",
 };
+const BASIS_LABEL_EN: Record<AnalysisBasis, string> = {
+  full_text: "Based on full text",
+  excerpt: "Based on provided excerpt",
+  title_only: "Based on title only",
+};
+export const basisLabel = (basis: AnalysisBasis, lang: Lang) => (lang === "en" ? BASIS_LABEL_EN : BASIS_LABEL)[basis];
 
 export function BasisBadge({ basis }: { basis: AnalysisBasis }) {
-  return <Chip tone={basis === "title_only" ? "warn" : "gray"}>{BASIS_LABEL[basis]}</Chip>;
+  const { lang } = useApp();
+  return <Chip tone={basis === "title_only" ? "warn" : "gray"}>{basisLabel(basis, lang)}</Chip>;
 }
 
 export function SyntheticBadge() {
-  return <Chip tone="gray">예시 데이터</Chip>;
+  const { t } = useApp();
+  return <Chip tone="gray">{t("예시 데이터", "Sample data")}</Chip>;
 }
 
 export const CATEGORY_LABEL: Record<Category, string> = { economy: "경제", politics: "국제·정치", technology: "산업·기술", society: "사회" };
+const CATEGORY_LABEL_EN: Record<Category, string> = { economy: "Economy", politics: "World & politics", technology: "Industry & tech", society: "Society" };
+export const categoryLabel = (c: Category, lang: Lang) => (lang === "en" ? CATEGORY_LABEL_EN : CATEGORY_LABEL)[c];
 
 export function displayTitle(a: ArticleCard, lang: Lang): { text: string; translated: boolean } {
   if (a.original_language === lang) return { text: a.title, translated: false };
@@ -182,6 +201,7 @@ export function ArticleRow({
   extra?: ReactNode;
   thumb?: boolean;
 }) {
+  const t = translator(lang);
   const title = displayTitle(a, lang);
   const href = `/news/${encodeURIComponent(a.id)}`;
   const mine = followed ? a.links.filter((l) => followed.has(l.entity.id)) : [];
@@ -189,20 +209,20 @@ export function ArticleRow({
   const canTranslate = a.original_language !== lang && !!a.translated_title[lang];
 
   const primary = mine.length
-    ? { href: `${href}#why`, label: "연결 이유 보기" }
+    ? { href: `${href}#why`, label: t("연결 이유 보기", "Why it's linked") }
     : canTranslate
-      ? { href: `${href}?view=${lang}`, label: "번역 보기" }
+      ? { href: `${href}?view=${lang}`, label: t("번역 보기", "View translation") }
       : a.analysis_status === "ready"
-        ? { href: `${href}#summary`, label: "AI 요약" }
+        ? { href: `${href}#summary`, label: t("AI 요약", "AI summary") }
         : null;
 
   const teaser =
     a.analysis_status === "pending"
-      ? "AI 분석 대기 중입니다. 요약과 관련 대상은 분석이 끝나면 표시됩니다."
+      ? t("AI 분석 대기 중입니다. 요약과 관련 대상은 분석이 끝나면 표시됩니다.", "Waiting for AI analysis. The summary and related topics appear once it's done.")
       : a.analysis_status === "failed"
-        ? "분석 결과가 검증을 통과하지 못해 요약을 표시하지 않습니다. 원문을 확인하세요."
+        ? t("분석 결과가 검증을 통과하지 못해 요약을 표시하지 않습니다. 원문을 확인하세요.", "The analysis didn't pass validation, so no summary is shown. Please read the original.")
         : a.analysis_status === "disabled"
-          ? "AI 분석이 일시 중지되었습니다. 원문 정보만 제공합니다."
+          ? t("AI 분석이 일시 중지되었습니다. 원문 정보만 제공합니다.", "AI analysis is paused. Only the original article details are shown.")
           : (a.summary[lang] ?? a.summary[a.original_language] ?? null);
 
   return (
@@ -225,31 +245,33 @@ export function ArticleRow({
           {mine.slice(0, 2).map((l) => (
             <span key={l.entity.id} className="contents">
               <Chip>{l.entity.name[lang]}</Chip>
-              <Chip tone={l.type === "indirect" ? "indigo" : "blue"}>{MATCH_LABEL[l.type]}</Chip>
+              <Chip tone={l.type === "indirect" ? "indigo" : "blue"}>{matchLabel(l.type, lang)}</Chip>
             </span>
           ))}
-          {!mine.length && a.category && <Chip>{CATEGORY_LABEL[a.category]}</Chip>}
+          {!mine.length && a.category && <Chip>{categoryLabel(a.category, lang)}</Chip>}
           {!mine.length && other.map((l) => <Chip key={l.entity.id} tone="gray">{l.entity.name[lang]}</Chip>)}
           <AnalysisBadge status={a.analysis_status} />
-          {a.countries.some((c) => c.provisional) && <Chip tone="gray">국가 임시 분류 (검색어 기준)</Chip>}
+          {a.countries.some((c) => c.provisional) && <Chip tone="gray">{t("국가 임시 분류 (검색어 기준)", "Provisional country (by search term)")}</Chip>}
         </div>
         <Meta
           className="mt-1.5 text-xs text-muted"
           items={[
             a.source,
-            a.published_at ? relativeTime(a.published_at, lang) : `수집 ${relativeTime(a.first_seen_at, lang)} (발행 시각 미상)`,
-            `원문 ${LANG_LABEL[a.original_language]}`,
-            title.translated && "AI 번역 제목",
+            a.published_at
+              ? relativeTime(a.published_at, lang)
+              : t(`수집 ${relativeTime(a.first_seen_at, lang)} (발행 시각 미상)`, `Collected ${relativeTime(a.first_seen_at, lang)} (publish time unknown)`),
+            a.original_language === "ko" ? t("원문 한국어", "Original in Korean") : t("원문 English", "Original in English"),
+            title.translated && t("AI 번역 제목", "AI-translated title"),
           ]}
         />
         {extra}
       </div>
       <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-sm ${thumb ? "col-span-2 @3xl:col-span-1 @3xl:justify-end" : ""}`}>
-        <span className="text-muted">{a.is_synthetic ? "예시 기사" : a.source}</span>
+        <span className="text-muted">{a.is_synthetic ? t("예시 기사", "Sample article") : a.source}</span>
         <span aria-hidden className="text-line">|</span>
         {primary && <ActionLink href={primary.href}>{primary.label}</ActionLink>}
         <ActionLink href={a.url} external>
-          원문 보기
+          {t("원문 보기", "Read original")}
         </ActionLink>
       </div>
     </article>

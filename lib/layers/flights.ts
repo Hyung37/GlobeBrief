@@ -1,5 +1,7 @@
 // 비행기 레이어(구독자 전용): OpenSky 상태 벡터 정리, 화면 전송용 짧은 형식, 1초마다 예측 이동, 누른 곳의 비행기 찾기.
 // 서버는 OpenSky를 정해진 주기로만 부르고, 그 사이 위치는 브라우저가 속도·방향으로 예측한다(위성과 같은 방식).
+import type { Lang } from "../contracts/ai";
+import { localeOf } from "../i18n";
 import { haversineKm } from "./earthquakes";
 
 export interface Flight {
@@ -103,10 +105,11 @@ export function projectFlight(f: Flight, nowSec: number, maxSec: number): { lat:
 }
 
 /** 한 줄 요약 (마우스를 올렸을 때 말풍선): "✈ KAL017 · 10,973m · 900km/h" */
-export function flightSummary(f: Flight): string {
+export function flightSummary(f: Flight, lang: Lang = "ko"): string {
+  const locale = localeOf(lang);
   const parts = [`✈ ${f.callsign ?? f.id}`];
-  if (f.altM != null) parts.push(`${Math.round(f.altM).toLocaleString("ko-KR")}m`);
-  if (f.speedMs != null) parts.push(`${Math.round(f.speedMs * 3.6).toLocaleString("ko-KR")}km/h`);
+  if (f.altM != null) parts.push(`${Math.round(f.altM).toLocaleString(locale)}m`);
+  if (f.speedMs != null) parts.push(`${Math.round(f.speedMs * 3.6).toLocaleString(locale)}km/h`);
   return parts.join(" · ");
 }
 

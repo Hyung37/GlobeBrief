@@ -1,13 +1,21 @@
 // 회원가입·로그인 입력 규칙 — 화면(즉시 안내)과 서버(최종 검사)가 같은 규칙을 쓴다.
 // 계정은 Supabase Auth에 둔다. Supabase는 이메일이 필요하므로 아이디를 내부용 주소로 바꿔 쓴다(메일은 보내지 않음).
+// 안내·오류 문장은 기본이 한국어(서버 API 응답은 한국어 그대로). 화면은 `lang`을 넘겨 표시 언어로 받는다.
+import type { Lang } from "../contracts/ai";
+import { translator } from "../i18n";
 import type { Plan } from "./plan";
 import type { Role } from "./member";
 
 export const GENDERS = { male: "남성", female: "여성", unknown: "알 수 없음" } as const;
 export type Gender = keyof typeof GENDERS;
+const GENDERS_EN: Record<Gender, string> = { male: "Male", female: "Female", unknown: "Unspecified" };
+/** 성별 표시 이름 (표시 언어) */
+export const genderLabel = (g: Gender, lang: Lang = "ko"): string => (lang === "en" ? GENDERS_EN[g] : GENDERS[g]);
 
 export const USERNAME_HINT = "영문 소문자로 시작하는 4~20자 (영문 소문자·숫자·_)";
 export const PASSWORD_HINT = "8~64자, 영문과 숫자를 모두 포함";
+const USERNAME_HINT_EN = "4–20 characters starting with a lowercase letter (a–z, 0–9, _)";
+const PASSWORD_HINT_EN = "8–64 characters with both letters and numbers";
 
 const USERNAME_RE = /^[a-z][a-z0-9_]{3,19}$/;
 
@@ -39,20 +47,23 @@ export function ageOn(birthDate: string, today = kstDate()): number | null {
   return ty - by - (tm < bm || (tm === bm && td < bd) ? 1 : 0);
 }
 
-export function checkUsername(v: string): string | null {
-  return USERNAME_RE.test(v) ? null : `아이디는 ${USERNAME_HINT}입니다.`;
+export function checkUsername(v: string, lang: Lang = "ko"): string | null {
+  const t = translator(lang);
+  return USERNAME_RE.test(v) ? null : t(`아이디는 ${USERNAME_HINT}입니다.`, "ID must be 4–20 characters, starting with a lowercase letter (a–z, 0–9, _).");
 }
 
-export function checkPassword(pw: string, username = ""): string | null {
-  if (pw.length < 8 || pw.length > 64) return "비밀번호는 8~64자입니다.";
-  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return "비밀번호에 영문과 숫자를 모두 넣어 주세요.";
-  if (username && pw.toLowerCase().includes(username.toLowerCase())) return "비밀번호에 아이디를 넣을 수 없습니다.";
+export function checkPassword(pw: string, username = "", lang: Lang = "ko"): string | null {
+  const t = translator(lang);
+  if (pw.length < 8 || pw.length > 64) return t("비밀번호는 8~64자입니다.", "Password must be 8–64 characters.");
+  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return t("비밀번호에 영문과 숫자를 모두 넣어 주세요.", "Password must include both letters and numbers.");
+  if (username && pw.toLowerCase().includes(username.toLowerCase())) return t("비밀번호에 아이디를 넣을 수 없습니다.", "Password can't contain your ID.");
   return null;
 }
 
-export function checkBirthDate(v: string, today = kstDate()): string | null {
-  if (!validDate(v)) return "생년월일을 YYYY-MM-DD 형식으로 입력해 주세요.";
-  if (v < "1900-01-01" || v > today) return "생년월일이 올바르지 않습니다.";
+export function checkBirthDate(v: string, today = kstDate(), lang: Lang = "ko"): string | null {
+  const t = translator(lang);
+  if (!validDate(v)) return t("생년월일을 YYYY-MM-DD 형식으로 입력해 주세요.", "Enter your date of birth as YYYY-MM-DD.");
+  if (v < "1900-01-01" || v > today) return t("생년월일이 올바르지 않습니다.", "Date of birth is not valid.");
   return null;
 }
 
@@ -65,6 +76,18 @@ export const REQUIRED_CONSENTS = {
   agreePrivacy: "개인정보 수집·이용에 동의해 주세요.",
   over14: `만 ${MIN_SIGNUP_AGE}세 이상만 가입할 수 있습니다.`,
 } as const;
+const REQUIRED_CONSENTS_EN: Record<keyof typeof REQUIRED_CONSENTS, string> = {
+  agreeTerms: "Please agree to the Terms of Service.",
+  agreePrivacy: "Please agree to the collection and use of personal information.",
+  over14: `You must be ${MIN_SIGNUP_AGE} or older to sign up.`,
+};
+/** 필수 동의 안내 (표시 언어) */
+export const requiredConsents = (lang: Lang = "ko"): Record<keyof typeof REQUIRED_CONSENTS, string> =>
+  lang === "en" ? REQUIRED_CONSENTS_EN : REQUIRED_CONSENTS;
+
+/** 학교 이메일 도메인이 설정되지 않아 가입을 받지 않을 때 */
+export const signupClosedMessage = (lang: Lang = "ko") =>
+  translator(lang)("아직 가입을 받지 않습니다 (학교 이메일 설정 전).", "Sign-up is not open yet (school email not configured).");
 
 /** 학교 이메일로 받을 도메인 목록 (환경 변수 `NEXT_PUBLIC_SCHOOL_EMAIL_DOMAINS`, 쉼표로 여러 개). 비어 있으면 가입을 받지 않는다 */
 export function parseSchoolDomains(v: string | undefined): string[] {
@@ -76,21 +99,34 @@ export function parseSchoolDomains(v: string | undefined): string[] {
 
 export const NAME_HINT = "실명 2~30자 (한글·영문)";
 export const STUDENT_ID_HINT = "숫자 5~12자리";
+const NAME_HINT_EN = "Real name, 2–30 characters (Korean or English letters)";
+const STUDENT_ID_HINT_EN = "5–12 digits";
+
+/** 가입 양식의 입력 안내 (표시 언어) */
+export function signupHints(lang: Lang = "ko") {
+  return lang === "en"
+    ? { username: USERNAME_HINT_EN, password: PASSWORD_HINT_EN, fullName: NAME_HINT_EN, studentId: STUDENT_ID_HINT_EN }
+    : { username: USERNAME_HINT, password: PASSWORD_HINT, fullName: NAME_HINT, studentId: STUDENT_ID_HINT };
+}
 
 /** 학교 이메일: 허용한 도메인과 정확히 같아야 한다 (school.ac.kr.evil.com·evilschool.ac.kr 같은 비슷한 주소는 거부) */
-export function checkSchoolEmail(v: string, domains: string[]): string | null {
+export function checkSchoolEmail(v: string, domains: string[], lang: Lang = "ko"): string | null {
+  const t = translator(lang);
   const m = /^([a-z0-9._%+-]+)@([a-z0-9.-]+\.[a-z]{2,})$/.exec(v);
-  if (!m) return "학교 이메일 주소를 확인해 주세요.";
-  if (!domains.includes(m[2])) return `학교 이메일(${domains.map((d) => `@${d}`).join(", ")})만 가입할 수 있습니다.`;
+  if (!m) return t("학교 이메일 주소를 확인해 주세요.", "Check your school email address.");
+  const allowed = domains.map((d) => `@${d}`).join(", ");
+  if (!domains.includes(m[2])) return t(`학교 이메일(${allowed})만 가입할 수 있습니다.`, `Only school email addresses (${allowed}) can sign up.`);
   return null;
 }
 
-export function checkFullName(v: string): string | null {
-  return /^[가-힣A-Za-z][가-힣A-Za-z .-]{0,28}[가-힣A-Za-z.]$/.test(v) ? null : `이름은 ${NAME_HINT}입니다.`;
+export function checkFullName(v: string, lang: Lang = "ko"): string | null {
+  return /^[가-힣A-Za-z][가-힣A-Za-z .-]{0,28}[가-힣A-Za-z.]$/.test(v)
+    ? null
+    : translator(lang)(`이름은 ${NAME_HINT}입니다.`, "Name must be your real name, 2–30 characters (Korean or English letters).");
 }
 
-export function checkStudentId(v: string): string | null {
-  return /^\d{5,12}$/.test(v) ? null : `학번은 ${STUDENT_ID_HINT}입니다.`;
+export function checkStudentId(v: string, lang: Lang = "ko"): string | null {
+  return /^\d{5,12}$/.test(v) ? null : translator(lang)(`학번은 ${STUDENT_ID_HINT}입니다.`, "Student ID must be 5–12 digits.");
 }
 
 /** 가입 요청 (화면 → 서버) */
@@ -138,7 +174,7 @@ export function validateSignup(raw: unknown, opts: { today?: string; schoolDomai
   const p = checkPassword(password, username);
   if (p) return { ok: false, field: "password", message: p };
   if (!opts.schoolDomains.length)
-    return { ok: false, field: "schoolEmail", code: "SIGNUP_NOT_CONFIGURED", message: "아직 가입을 받지 않습니다 (학교 이메일 설정 전)." };
+    return { ok: false, field: "schoolEmail", code: "SIGNUP_NOT_CONFIGURED", message: signupClosedMessage() };
   const e = checkSchoolEmail(schoolEmail, opts.schoolDomains);
   if (e) return { ok: false, field: "schoolEmail", message: e };
   const n = checkFullName(fullName);

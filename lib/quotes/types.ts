@@ -11,8 +11,13 @@ export interface QuoteDef {
   market: string;
   code: string;
   label: string;
+  /** 영어 화면용 이름 (대표 지수·환율만. 없으면 label) */
+  label_en?: string;
   currency: Currency;
 }
+
+/** 표시 언어에 맞는 지수·환율 이름 */
+export const quoteLabel = (q: Pick<QuoteDef, "label" | "label_en">, lang: "ko" | "en") => (lang === "en" ? (q.label_en ?? q.label) : q.label);
 
 export interface QuoteBar {
   /** YYYYMMDD (한국: 한국 거래일, 미국: 미국 거래일) */

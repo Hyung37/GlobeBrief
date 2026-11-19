@@ -14,7 +14,7 @@ import { ArticleRow, StateBox } from "../shared/ui";
 import { CategoryChips } from "./news";
 
 export function NewsPage() {
-  const { lang, timezone, mode } = useApp();
+  const { t, lang, timezone, mode, errorText } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -59,18 +59,21 @@ export function NewsPage() {
     <div className="mx-auto max-w-5xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-extrabold">뉴스</h1>
+          <h1 className="text-2xl font-extrabold">{t("뉴스", "News")}</h1>
           <p className="text-sm text-muted">
             {mode === "demo"
-              ? "실제 뉴스 연결 준비 중입니다."
-              : `마지막 수집 ${first?.meta.last_ingested_at ? formatDateTime(first.meta.last_ingested_at, timezone, lang) : "기록 없음"}`}
+              ? t("실제 뉴스 연결 준비 중입니다.", "Live news is not connected yet.")
+              : t(
+                  `마지막 수집 ${first?.meta.last_ingested_at ? formatDateTime(first.meta.last_ingested_at, timezone, lang) : "기록 없음"}`,
+                  `Last collected ${first?.meta.last_ingested_at ? formatDateTime(first.meta.last_ingested_at, timezone, lang) : "never"}`,
+                )}
           </p>
         </div>
         {c && (
           <span className="flex items-center gap-2 rounded-full bg-white py-1.5 pl-2 pr-1.5 text-sm font-semibold shadow-card">
             <Flag code={c.code} className="h-4 w-6" />
             {lang === "ko" ? c.name_ko : c.name_en}
-            <button onClick={() => setQuery({ country: null })} aria-label="국가 필터 해제" className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-soft hover:text-ink">
+            <button onClick={() => setQuery({ country: null })} aria-label={t("국가 필터 해제", "Clear country filter")} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-soft hover:text-ink">
               ✕
             </button>
           </span>
@@ -81,14 +84,17 @@ export function NewsPage() {
         <CategoryChips value={category} onChange={(v) => setQuery({ category: v })} />
         <div className="mt-4">
           {state.status === "loading" || state.status === "idle" ? (
-            <StateBox kind="loading" title="뉴스 불러오는 중" />
+            <StateBox kind="loading" title={t("뉴스 불러오는 중", "Loading news")} />
           ) : state.status === "error" ? (
-            <StateBox kind="error" title="뉴스를 불러오지 못했습니다" onRetry={state.error.retryable ? reload : undefined}>
-              {state.error.message}
+            <StateBox kind="error" title={t("뉴스를 불러오지 못했습니다", "Couldn't load news")} onRetry={state.error.retryable ? reload : undefined}>
+              {errorText(state.error, "뉴스를 불러오지 못했습니다.", "Please try again.")}
             </StateBox>
           ) : items.length === 0 ? (
-            <StateBox kind="pending" title="뉴스 준비 중">
-              실제 해외 기사 수집과 AI 분석이 연결되면 분야별 뉴스가 출처와 함께 표시됩니다.
+            <StateBox kind="pending" title={t("뉴스 준비 중", "News coming soon")}>
+              {t(
+                "실제 해외 기사 수집과 AI 분석이 연결되면 분야별 뉴스가 출처와 함께 표시됩니다.",
+                "Once live news collection and AI analysis are connected, news by category will appear here with sources.",
+              )}
             </StateBox>
           ) : (
             <ul className="divide-y divide-line">
@@ -101,13 +107,17 @@ export function NewsPage() {
           )}
           {next && (
             <button onClick={loadMore} className="mt-2 w-full rounded-xl bg-soft py-2.5 text-sm font-semibold text-ink-2 hover:bg-accent-soft">
-              더 보기
+              {t("더 보기", "Load more")}
             </button>
           )}
         </div>
       </section>
       <p className="text-center text-xs text-muted">
-        관심 대상과 연결된 기사만 보려면 <Link href="/feed" className="font-semibold text-accent">관심 피드</Link>를 여세요.
+        {t("관심 대상과 연결된 기사만 보려면 ", "To see only articles linked to what you follow, open ")}
+        <Link href="/feed" className="font-semibold text-accent">
+          {t("관심 피드", "My feed")}
+        </Link>
+        {t("를 여세요.", ".")}
       </p>
     </div>
   );
