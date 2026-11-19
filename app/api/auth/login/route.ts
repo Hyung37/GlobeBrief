@@ -1,5 +1,5 @@
-import { ApiError, handler, jsonBody, ok, personalRepo } from "@/lib/api/http";
-import { accountOf, assertSameOriginJson, requireLiveMode, sessionUser } from "@/lib/auth/server";
+import { ApiError, handler, jsonBody, ok, personalRepoOf } from "@/lib/api/http";
+import { accountOf, assertSameOriginJson, requireLiveMode, userOf } from "@/lib/auth/server";
 import { loginEmail, validateLogin } from "@/lib/auth/rules";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -20,9 +20,11 @@ export const POST = handler(async (req: Request) => {
     throw wrong;
   }
   const acc = await accountOf(sb);
-  if (acc?.status !== "approved") {
+  if (!acc || acc.status !== "approved") {
     await sb.auth.signOut({ scope: "local" });
     throw new ApiError(403, "PENDING_APPROVAL", "관리자 승인 대기 중입니다. 승인되면 로그인할 수 있습니다.");
   }
-  return ok({ user: await sessionUser(), watchlist: await (await personalRepo()).listWatchlist() }, {}, { personal: true });
+  // 방금 확인한 세션을 그대로 쓴다 (Auth를 다시 부르지 않음)
+  const [user, watchlist] = await Promise.all([userOf(sb, acc), personalRepoOf(sb, acc).listWatchlist()]);
+  return ok({ user, watchlist }, {}, { personal: true });
 });

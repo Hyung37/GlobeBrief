@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { adminAccess, canAdminRemove, isPublicPath, memberAccess, parseAdminAction, parseRole, parseStatus } from "@/lib/auth/member";
+import {
+  LEGACY_MEMBER_CUTOFF,
+  adminAccess,
+  canAdminRemove,
+  isPublicPath,
+  memberAccess,
+  memberInfoOf,
+  memberStatusOf,
+  parseAdminAction,
+  parseAdminUsernames,
+  parseRole,
+  parseStatus,
+  roleOf,
+} from "@/lib/auth/member";
 
 // 회원제(2026-11-18): 가입 → 관리자 승인 → 로그인. 승인된 회원만 뉴스·기사·주가·AI 브리핑·비행기를 본다.
 // 비회원(로그인 전)은 지구본 둘러보기(위성·지진·나라 이름)와 약관·처리방침·출처만. 시연 모드(demo)는 잠그지 않는다.
@@ -12,6 +25,53 @@ describe("parseStatus / parseRole (DB 값 읽기 — 모르는 값은 가장 약
   it("admin만 관리자, 나머지는 모두 일반 회원", () => {
     expect(parseRole("admin")).toBe("admin");
     for (const v of ["member", "Admin", "", null, undefined]) expect(parseRole(v), String(v)).toBe("member");
+  });
+});
+
+describe("memberStatusOf (승인 상태는 로그인 계정의 app_metadata — 사용자가 못 고치고 서버 관리자 키로만 바뀜)", () => {
+  const before = "2026-11-12T03:00:00Z"; // 회원제 전 테스터 계정
+  const after = "2026-11-20T03:00:00Z";
+  it("가입 신청(서버가 pending 표시)은 승인 대기, 관리자가 approved로 바꾸면 승인", () => {
+    expect(memberStatusOf({ app_metadata: { member_status: "pending" }, created_at: after })).toBe("pending");
+    expect(memberStatusOf({ app_metadata: { member_status: "approved" }, created_at: after })).toBe("approved");
+  });
+  it("표시가 없는 계정: 회원제 전에 만든 기존 계정만 승인, 그 뒤에 (Supabase에 직접) 만든 계정은 대기", () => {
+    expect(memberStatusOf({ app_metadata: {}, created_at: before })).toBe("approved");
+    expect(memberStatusOf({ app_metadata: { provider: "email" }, created_at: after })).toBe("pending");
+    expect(memberStatusOf({ app_metadata: undefined, created_at: undefined })).toBe("pending");
+  });
+  it("기존 계정이라도 pending 표시가 있으면 대기, 모르는 값은 대기", () => {
+    expect(memberStatusOf({ app_metadata: { member_status: "pending" }, created_at: before })).toBe("pending");
+    expect(memberStatusOf({ app_metadata: { member_status: "APPROVED" }, created_at: before })).toBe("pending");
+  });
+  it("기준 시각은 회원제 시작(2026-11-19 00:00 KST)", () => {
+    expect(LEGACY_MEMBER_CUTOFF).toBe("2026-11-19T00:00:00+09:00");
+    expect(memberStatusOf({ app_metadata: {}, created_at: "2026-11-18T14:59:59Z" })).toBe("approved");
+    expect(memberStatusOf({ app_metadata: {}, created_at: "2026-11-18T15:00:00Z" })).toBe("pending");
+  });
+});
+
+describe("관리자 = 환경 변수 ADMIN_USERNAMES에 적힌 아이디 (서버 전용, SQL 불필요)", () => {
+  it("쉼표로 여러 개, 공백·대소문자 정리, 빈 값 무시", () => {
+    expect(parseAdminUsernames(" Tester1, admin_2 ,, ")).toEqual(["tester1", "admin_2"]);
+    expect(parseAdminUsernames(undefined)).toEqual([]);
+  });
+  it("목록에 있는 아이디만 관리자", () => {
+    expect(roleOf("tester1", ["tester1"])).toBe("admin");
+    expect(roleOf("tester2", ["tester1"])).toBe("member");
+    expect(roleOf(null, ["tester1"])).toBe("member");
+  });
+});
+
+describe("memberInfoOf (가입 때 받은 학교 이메일·이름·학번 — app_metadata.member)", () => {
+  it("문자열만 꺼내고 없으면 null", () => {
+    expect(memberInfoOf({ member: { school_email: "a@school.ac.kr", full_name: "홍길동", student_id: "20261234" } })).toEqual({
+      schoolEmail: "a@school.ac.kr",
+      fullName: "홍길동",
+      studentId: "20261234",
+    });
+    expect(memberInfoOf({ member: { full_name: 3 } })).toEqual({ schoolEmail: null, fullName: null, studentId: null });
+    expect(memberInfoOf(undefined)).toEqual({ schoolEmail: null, fullName: null, studentId: null });
   });
 });
 

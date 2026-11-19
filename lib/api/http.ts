@@ -6,7 +6,7 @@ import { demoRepository } from "../repositories/demo";
 import { supabasePersonalRepository, supabasePublicRepository } from "../repositories/supabase";
 import type { PersonalRepository, PublicRepository } from "../repositories/types";
 import { createSupabaseServerClient } from "../supabase/server";
-import { requireMember } from "../auth/server";
+import { requireMember, type ServerClient, type SessionAccount } from "../auth/server";
 
 export class ApiError extends Error {
   constructor(
@@ -82,8 +82,9 @@ export function handler<A extends unknown[]>(fn: (...args: A) => Promise<Respons
 export async function publicRepo(): Promise<PublicRepository> {
   const cfg = getServerConfig();
   if (cfg.mode === "demo") return demoRepository;
-  await requireMember();
-  return supabasePublicRepository(await createSupabaseServerClient());
+  const sb = await createSupabaseServerClient();
+  await requireMember(sb);
+  return supabasePublicRepository(sb);
 }
 
 /**
@@ -96,8 +97,14 @@ export async function personalRepo(): Promise<PersonalRepository> {
     throw new ApiError(409, "DEMO_MODE", "시연 모드에서는 개인 데이터가 브라우저에만 저장됩니다.");
   }
   // 승인된 회원만 (승인 대기 세션은 401·403) — 사용자 ID는 세션에서만
-  const acc = await requireMember();
-  return supabasePersonalRepository(await createSupabaseServerClient(), acc!.id);
+  const sb = await createSupabaseServerClient();
+  const acc = await requireMember(sb);
+  return supabasePersonalRepository(sb, acc!.id);
+}
+
+/** 이미 확인한 승인 회원(세션 계정)의 개인 저장소 — 로그인·내 정보 응답에서 세션을 다시 확인하지 않게 */
+export function personalRepoOf(sb: ServerClient, acc: SessionAccount): PersonalRepository {
+  return supabasePersonalRepository(sb, acc.id);
 }
 
 export function pageLimit(v: string | null): number {

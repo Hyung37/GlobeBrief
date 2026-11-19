@@ -7,7 +7,12 @@ import type { ReactNode } from "react";
 import { isPublicPath } from "@/lib/auth/member";
 import { useAccount } from "@/lib/client/account";
 import { PUBLIC_DATA_MODE } from "@/lib/public-config";
-import { GuestHome } from "../brief/GuestHome";
+import dynamic from "next/dynamic";
+
+// 비회원 첫 화면은 필요할 때만 받는다 (회원·시연 모드 화면에는 이 코드가 실리지 않게)
+const GuestHome = dynamic(() => import("../brief/GuestHome").then((m) => m.GuestHome), {
+  loading: () => <div className="skeleton mx-auto mt-4 h-96 max-w-md rounded-3xl" />,
+});
 
 export function MemberGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();

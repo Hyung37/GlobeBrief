@@ -36,18 +36,17 @@ Secrets: `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALPHA_VANTAGE
 
 ## 5-1. 회원 승인 (2026-11-18 회원제)
 
-가입 신청 → 관리자 승인 → 로그인. 비회원은 첫 화면의 둘러보기(지구본·위성·지진·나라 이름)만 쓴다. 규칙 `lib/auth/member.ts`, DB `supabase/migrations/20261118140000_member_approval.sql`.
+가입 신청 → 관리자 승인 → 로그인. 비회원은 첫 화면의 둘러보기(지구본·위성·지진·나라 이름)만 쓴다. 규칙 `lib/auth/member.ts`.
+**Supabase SQL 없이 동작한다**: 승인 상태·학교 이메일·이름·학번은 Supabase Auth 계정의 `app_metadata`(사용자가 못 고침, 서버가 service role 키로만 바꿈)에 있고, 관리자는 서버 환경 변수로 정한다.
 
-1. **SQL 적용 (웹 배포 전에)**: Supabase SQL Editor에서 `20261118140000_member_approval.sql` 실행. 기존 계정(테스터)은 승인 상태로 남는다. 새 웹은 상태 칸을 못 읽으면 모두 승인 대기로 보므로, SQL을 먼저 실행해야 기존 계정이 막히지 않는다.
-2. **환경 변수**: 배포 환경에 `NEXT_PUBLIC_SCHOOL_EMAIL_DOMAINS`(학교 메일 도메인). 비어 있으면 가입 신청을 받지 않는다.
-3. **관리자 지정 (한 번만, SQL)**: 관리자로 쓸 계정(가입 후 승인됐거나 기존 테스터 계정)을 지정한다. 비밀번호는 SQL·문서·대화에 쓰지 않는다.
-   ```sql
-   update public.profiles set role = 'admin', status = 'approved' where username = '<관리자 아이디>';
-   ```
-   해제: `update public.profiles set role = 'member' where username = '<아이디>';`
-4. **승인·거절·탈퇴 처리**: 관리자 계정으로 로그인 → 오른쪽 위 계정 메뉴 → "관리자 · 가입 승인"(`/admin`). 이름·학번을 수강생 명단과 대조해 승인. 거절·탈퇴 처리는 계정과 개인 기록을 즉시 삭제(되돌릴 수 없음). 관리자는 자기 자신·다른 관리자를 지울 수 없다.
-5. **Supabase Auth 설정**: Authentication → Sign In / Providers에서 **"Allow new users to sign up"을 끈다**. 가입은 서버(`/api/auth/signup`, service role)만 하므로 꺼도 가입 신청은 된다. 켜 두면 공개 키로 Auth API에 직접 가입할 수 있다(승인 대기라 자료는 못 보지만 계정이 쌓인다).
-6. **대기 목록을 SQL로 볼 때**: `select username, full_name, student_id, school_email, created_at from public.profiles where status = 'pending' order by created_at;`
+1. **서버 환경 변수** (`.env.local`·배포 환경, 서버 전용 값은 브라우저에 나가지 않음)
+   - `SUPABASE_SERVICE_ROLE_KEY` — 가입·승인·목록에 필요 (이미 있음)
+   - `ADMIN_USERNAMES=아이디1,아이디2` — 관리자 아이디(쉼표로 여러 개). 바꾸면 서버를 다시 시작/배포
+   - `NEXT_PUBLIC_SCHOOL_EMAIL_DOMAINS=school.ac.kr` — 비어 있으면 가입 신청을 받지 않는다
+2. **기존 계정**: 회원제 시작(2026-11-19 00:00 KST) 전에 만든 계정은 승인 표시가 없어도 승인된 회원으로 본다 — 테스터는 바로 로그인.
+3. **승인·거절·탈퇴 처리**: 관리자 아이디로 로그인 → 오른쪽 위 계정 메뉴 → "관리자 · 가입 승인"(`/admin`). 이름·학번을 수강생 명단과 대조해 승인. 거절·탈퇴 처리는 계정과 개인 기록을 즉시 삭제(되돌릴 수 없음). 관리자는 자기 자신·다른 관리자를 지울 수 없다.
+4. **(나중에, Supabase 담당자) 추가 잠금**: SQL Editor에서 `20261118120000_hide_article_text.sql` → `20261118130000_drop_translated_text.sql` → `20261118140000_member_approval.sql` 순서로 실행. 웹은 이것 없이도 비회원을 막지만(서버 API), 이 SQL은 공개 키로 DB에 직접 요청하는 것까지 막는다. 언제 실행해도 웹은 그대로 동작한다.
+5. **(나중에, Supabase 담당자) Auth 설정**: Authentication → Sign In / Providers → "Allow new users to sign up" 끄기, "Allow anonymous sign-ins" 꺼짐 확인 → Save changes. Email 공급자는 끄지 않는다. 회원제 시작 뒤 Supabase에 직접 만든 계정은 승인 대기로 보므로 급하지 않다.
 
 ## 6. 장애 대응
 | 증상 | 확인 | 조치 |

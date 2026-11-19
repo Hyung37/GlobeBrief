@@ -1,5 +1,17 @@
 # STATUS — 2026-11-18
 
+## 2026-11-19 회원제를 SQL 없이 동작하게 (승인 정보 → Supabase Auth app_metadata)
+
+| 항목 | 내용 |
+| --- | --- |
+| **배경** | 사용자에게 Supabase 조작 권한이 없어 SQL 실행·관리자 지정을 담당자에게 부탁해야 함 → 시간이 오래 걸림. 서버의 service role 키는 있음 |
+| **결정** | 승인 상태·학교 이메일·이름·학번을 profiles 칸 대신 **로그인 계정의 app_metadata**에 둔다(사용자가 못 고치고 서버가 service role 키로만 바꿈, 표 구조를 안 바꿔 SQL 불필요). 관리자는 **서버 환경 변수 `ADMIN_USERNAMES`**. 표시가 없는 계정은 회원제 시작(2026-11-19 00:00 KST) 전에 만든 것만 승인 → 기존 테스터는 바로 로그인, 그 뒤 Supabase에 직접 만든 계정은 대기 |
+| **코드** | `lib/auth/member.ts`: `memberStatusOf`·`LEGACY_MEMBER_CUTOFF`·`parseAdminUsernames`·`roleOf`·`memberInfoOf`. 서버 `accountOf`가 getUser 결과(app_metadata·created_at)와 환경 변수로 판단(DB 조회 없음 — SQL 전에도 기존 계정이 막히지 않음). 가입: app_metadata에 `member_status: pending`·가입 정보·동의 기록, 학교 이메일·학번 중복은 계정 목록으로 확인. 관리자 API: `listUsers`·`updateUserById`(승인)·`deleteUser`(`lib/auth/admin-users.ts`) |
+| **SQL ③ 수정 (아직 미실행이라 고침)** | `20261118140000_member_approval.sql`은 이제 profiles를 바꾸지 않고 DB 추가 잠금만: `is_member()`가 auth.users의 app_metadata.member_status(+같은 기준 시각)를 읽음, 회원 전용 정책·권한. 언제 실행해도 웹은 그대로 동작 |
+| **검사** | 테스트 먼저(`member.test.ts` 상태·기준 시각 경계·관리자 목록·가입 정보, `grants.test.ts` is_member가 같은 기준 시각·profiles 미변경). 단위 321개, `tsc`·eslint 0 오류, e2e 44개. **실제 가입 신청→승인→로그인은 운영 Supabase에 계정이 생기므로 사용자 확인 전 실행하지 않음** |
+| **점검·최적화 (기능 변경 없음)** | 회원 확인마다 하던 요금제 DB 조회를 필요한 곳(화면용 사용자 정보·구독자 확인)으로만 옮김. 로그인·`/api/auth/me`가 Supabase Auth 확인(getUser)을 최대 3번 → 1번(확인한 세션 재사용, `userOf`·`personalRepoOf`). 저장소를 만들 때 세션 확인과 같은 클라이언트 사용. 비회원 첫 화면 코드는 필요할 때만 받음(회원·시연 모드 화면 번들에서 빠짐). 안 쓰는 `sessionUser` 삭제. 검사: `tsc`·eslint 0 오류, 단위 321개, pytest 165개, 파이프라인 dry-run, `next build`, e2e 44개, live로 빌드한 서버(3300)에서 비회원 API 직접 요청(news·기사·시세·비행기·상태·관심·관리자 401, 내 정보 200 user null, 지진 200 공용 캐시)과 첫 화면·회원 전용 안내 확인 |
+| **남은 일 (사용자)** | `.env.local`·배포 환경에 `ADMIN_USERNAMES`(테스터 아이디), `NEXT_PUBLIC_SCHOOL_EMAIL_DOMAINS` → live로 실행해 테스터 로그인·관리자 화면·가입 신청→승인 확인. SQL·Auth 설정은 담당자에게 나중에(급하지 않음) |
+
 ## 2026-11-18 회원제: 가입 → 관리자 승인 → 로그인, 비회원은 둘러보기만
 
 | 항목 | 내용 |

@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { LEGACY_MEMBER_CUTOFF } from "@/lib/auth/member";
 
 // Supabase no longer grants Data API access to new public tables by default
 // (changelog 45329). Table privileges must be explicit and match the RLS policies:
@@ -136,21 +137,24 @@ describe("table grants (Data API exposure)", () => {
     for (const t of ["countries", "entities", "entity_aliases", "entity_relations", "instruments"]) expect(publicRead, t).toContain(t);
   });
 
-  it("is_member() reads only the caller's own approval (security definer, no arguments), executable by authenticated only", () => {
-    expect(sql).toMatch(/create or replace function public\.is_member\(\) returns boolean language sql stable security definer set search_path = public as \$\$ select exists \( ?select 1 from public\.profiles where user_id = auth\.uid\(\) and status = 'approved' ?\); ?\$\$;/);
+  it("is_member() = the caller's own approval in Supabase Auth (app_metadata.member_status, same legacy cutoff as lib/auth/member.ts)", () => {
+    const fn = /create or replace function public\.is_member\(\) returns boolean language sql stable security definer set search_path = public as \$\$(.*?)\$\$;/.exec(sql);
+    expect(fn, "is_member function").not.toBeNull();
+    const body = fn![1];
+    expect(body).toMatch(/from auth\.users u where u\.id = auth\.uid\(\)/);
+    expect(body).toMatch(/u\.raw_app_meta_data ->> 'member_status'/);
+    expect(body).toMatch(/= 'approved'/);
+    const cutoff = /u\.created_at < timestamptz '([^']+)'/.exec(body)?.[1];
+    expect(cutoff && new Date(cutoff.replace(" ", "T")).toISOString()).toBe(new Date(LEGACY_MEMBER_CUTOFF).toISOString());
     expect(sql).toMatch(/revoke all on function public\.is_member\(\) from public, anon;/);
     expect(sql).toMatch(/grant execute on function public\.is_member\(\) to authenticated;/);
   });
 
-  it("new accounts start pending; existing (tester) accounts are kept approved; nobody approves themselves", () => {
-    expect(sql).toMatch(/add column status text not null default 'pending' check \(status in \('pending', ?'approved'\)\)/);
-    expect(sql).toMatch(/add column role text not null default 'member' check \(role in \('member', ?'admin'\)\)/);
-    expect(sql).toMatch(/update public\.profiles set status = 'approved';/);
-    const colGrants = [...sql.matchAll(/grant update \(([^)]*)\) on public\.profiles to [\w, ]+;/g)].map((m) => m[1]);
-    for (const cols of colGrants) for (const c of ["status", "role", "school_email", "full_name", "student_id"]) expect(cols, cols).not.toContain(c);
-    // 가입 트리거는 학교 이메일·이름·학번만 옮기고 상태·역할은 기본값(대기·일반)에 맡긴다
-    const trig = sql.slice(sql.lastIndexOf("create or replace function public.handle_new_user()"));
-    expect(trig.slice(0, trig.indexOf("$$;"))).not.toMatch(/status|role|plan/);
+  it("approval·role·identity live in Auth app_metadata (server-only), not in user-editable profile columns", () => {
+    const m = readFileSync(path.join(dir, readdirSync(dir).find((f) => f.endsWith("_member_approval.sql"))!), "utf8").toLowerCase();
+    expect(m).not.toMatch(/alter table public\.profiles/);
+    const colGrants = [...sql.matchAll(/grant update \(([^)]*)\) on public\.profiles to [\w, ]+;/g)].map((x) => x[1]);
+    for (const cols of colGrants) expect(cols.split(",").map((c) => c.trim()).sort()).toEqual(["display_language", "timezone"]);
   });
 
   it("article text: still hidden from the public (anon), readable by members for the article page", () => {
