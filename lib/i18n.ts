@@ -41,6 +41,7 @@ const EN_BY_CODE: Record<string, string> = {
   LIMIT_REACHED: "Your watchlist is full.",
   UPSTREAM_ERROR: "The data provider did not respond. Please try again later.",
   LAYERS_OFFLINE: "External data is turned off in this environment.",
+  CONFLICTS_NOT_CONFIGURED: "Conflict data isn't set up yet (UCDP access token missing).",
 };
 
 /**

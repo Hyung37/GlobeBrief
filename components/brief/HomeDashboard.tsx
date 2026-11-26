@@ -23,7 +23,7 @@ import { ShortcutHelp, ShortcutHelpButton } from "./ShortcutHelp";
 import { LayersIcon, TagIcon, ToolbarDivider } from "./globeToolbar";
 import { useGlobeLayers, type LayerId } from "./useGlobeLayers";
 import { LayerPanel, LayerPickCard, LayerStatus } from "./GlobeLayers";
-import type { LayerPick } from "./BriefGlobe";
+import type { GlobeConflicts, LayerPick } from "./BriefGlobe";
 import type { Category } from "@/lib/contracts/domain";
 
 const BriefGlobe = dynamic(() => import("./BriefGlobe"), {
@@ -144,19 +144,31 @@ export function HomeDashboard() {
   // 재미 레이어(위성·지진·비행기)는 둘러보기에서만 보이고, 둘러보기 중일 때만 자료를 받는다.
   // 비행기: live는 회원 전용(+ 구독자 전용 스위치, lib/auth/plan.ts). 서버가 세션으로 다시 확인한다
   const flightsAllowed = canSeeFlights(me.user, PUBLIC_DATA_MODE);
-  const layers = useGlobeLayers(explore, flightsAllowed);
+  // 분쟁 지역은 회원 둘러보기에서만 (비회원은 GuestHome — 위성·지진만)
+  const layers = useGlobeLayers(explore, flightsAllowed, true);
   const flightsData = layers.flights.data;
   const flightLayer = useMemo(
     () => (explore && flightsAllowed && layers.flightList && flightsData ? { list: layers.flightList, maxSec: flightsData.refreshSec + 120 } : undefined),
     [explore, flightsAllowed, layers.flightList, flightsData],
   );
+  // 분쟁 지역: 전쟁 국가(나라 → 전쟁 이름, UCDP 원문)와 최근 전투 지점
+  const conflictsData = layers.conflicts.data;
+  const conflictLayer = useMemo<GlobeConflicts | undefined>(() => {
+    if (!explore || !conflictsData) return undefined;
+    const names = new Map(conflictsData.wars.map((w) => [w.id, w.territory ? `${w.location} (${w.territory})` : w.location]));
+    return {
+      year: conflictsData.acd.year,
+      countries: new Map(conflictsData.countries.map((c) => [c.code, c.wars.map((id) => names.get(id) ?? String(id))])),
+      points: conflictsData.points,
+    };
+  }, [explore, conflictsData]);
   const [layerPanel, setLayerPanel] = useState(false);
   const [pick, setPick] = useState<LayerPick | null>(null);
   const [help, setHelp] = useState(false); // 단축키 안내 (? 키)
   const closeHelp = useCallback(() => setHelp(false), []);
   const toggleLayer = (id: LayerId, value: boolean) => {
     layers.toggle(id, value);
-    const pickLayer: Record<LayerPick["kind"], LayerId> = { quake: "earthquakes", satellite: "satellites", flight: "flights" };
+    const pickLayer: Record<LayerPick["kind"], LayerId> = { quake: "earthquakes", satellite: "satellites", flight: "flights", conflict: "conflicts" };
     if (!value && pick && pickLayer[pick.kind] === id) setPick(null);
   };
   const exitExplore = useCallback(() => {
@@ -176,7 +188,7 @@ export function HomeDashboard() {
   useGlobeShortcuts(explore, {
     onRotate: () => (rotating ? pause() : play()),
     onLayer: (id) => toggleLayer(id, !layers.on[id]),
-    layers: flightsAllowed ? ["satellites", "earthquakes", "flights"] : ["satellites", "earthquakes"],
+    layers: flightsAllowed ? ["satellites", "earthquakes", "flights", "conflicts"] : ["satellites", "earthquakes", "conflicts"],
     onZoom: (dir) => issue({ kind: dir === "in" ? "zoomIn" : "zoomOut" }),
     onHelp: () => setHelp((v) => !v),
   });
@@ -274,6 +286,7 @@ export function HomeDashboard() {
                   quakes={explore ? layers.quakes.data?.items : undefined}
                   satellites={explore ? layers.satellites.data?.items : undefined}
                   flights={flightLayer}
+                  conflicts={conflictLayer}
                   onLayerPick={setPick}
                 />
               )
@@ -378,11 +391,11 @@ export function HomeDashboard() {
                 autoRotate={{ on: autoRotateOn, onToggle: toggleAutoRotate }}
               />
             )}
-            {explore && <ShortcutHelp open={help} onClose={closeHelp} flights={flightsAllowed} />}
+            {explore && <ShortcutHelp open={help} onClose={closeHelp} flights={flightsAllowed} conflicts />}
             {explore && (
               <div className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col items-start gap-2">
                 {pick && <LayerPickCard pick={pick} onClose={() => setPick(null)} />}
-                <LayerStatus on={layers.on} quakes={layers.quakes} satellites={layers.satellites} flights={layers.flights} flightsAllowed={flightsAllowed} />
+                <LayerStatus on={layers.on} quakes={layers.quakes} satellites={layers.satellites} flights={layers.flights} flightsAllowed={flightsAllowed} conflicts={layers.conflicts} />
               </div>
             )}
             {!valid && (

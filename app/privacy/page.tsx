@@ -60,7 +60,7 @@ export default function PrivacyPage() {
         <ul className={ul}>
           <li>이전 시기·방법: 서비스를 이용할 때마다 암호화된 네트워크(HTTPS)로 전송합니다.</li>
           <li>국외 이전을 원하지 않으면 가입하지 않거나 탈퇴할 수 있습니다. 이 경우 로그인이 필요한 기능(관심 설정·피드·알림)은 쓸 수 없습니다.</li>
-          <li>뉴스 요약·번역에 쓰는 AI 서비스(Anthropic, Google)와 지구본 레이어 자료 제공처(USGS, CelesTrak, OpenSky 등)에는 회원의 개인정보를 보내지 않습니다.</li>
+          <li>뉴스 요약·번역에 쓰는 AI 서비스(Anthropic, Google)와 지구본 레이어 자료 제공처(USGS, CelesTrak, OpenSky, UCDP 등)에는 회원의 개인정보를 보내지 않습니다.</li>
         </ul>
       </Clause>
 

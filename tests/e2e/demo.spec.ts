@@ -434,6 +434,32 @@ test.describe("globe explore mode (2026-11-16)", () => {
     await expect(section).toHaveAttribute("data-auto-rotate", "off");
   });
 
+  test("conflict zones (UCDP): offline failure is shown, not faked; C shortcut toggles it; rotation keeps going", async ({ page, request }) => {
+    const api = await request.get("/api/layers/conflicts");
+    expect(api.status()).toBe(503); // E2E는 외부 호출 없음 (LAYERS_OFFLINE=1) — 가짜 분쟁 자료로 채우지 않는다
+    expect((await api.json()).error.code).toBe("LAYERS_OFFLINE");
+
+    await page.goto("/?country=");
+    await enter(page).click();
+    const section = globe(page);
+    await page.getByRole("button", { name: "지구본 레이어" }).click();
+    const panel = page.getByRole("group", { name: "지구본 레이어" });
+    const box = panel.getByRole("checkbox", { name: /분쟁 지역/ });
+    await expect(box).toHaveAttribute("aria-keyshortcuts", "C");
+    await expect(panel.getByText(/UCDP 기준 전쟁/)).toBeVisible(); // 기준을 화면에 적는다
+    await page.keyboard.press("c");
+    await expect(box).toBeChecked();
+    const status = page.getByRole("status", { name: "레이어 상태" });
+    await expect(status.getByText(/분쟁 자료를 불러오지 못함/)).toBeVisible({ timeout: 15_000 });
+    await expect(section).toHaveAttribute("data-auto-rotate", "on");
+    await page.keyboard.press("Shift+Slash");
+    await expect(page.getByRole("dialog", { name: "단축키" }).getByText("C", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("c");
+    await expect(box).not.toBeChecked();
+    await expect(status).toHaveCount(0);
+  });
+
   test("fun layers (satellites, earthquakes) exist only in explore; offline failures are shown, not faked; choice is remembered", async ({ page, request }) => {
     test.slow(); // 지구본을 두 번(새로고침 전후) 그린다 — CPU로 그리는 헤드리스에서는 동시 실행 시 1분 가까이 걸린다
     const quakes = await request.get("/api/layers/earthquakes");

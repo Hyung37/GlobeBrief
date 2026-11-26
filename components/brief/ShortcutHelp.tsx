@@ -25,7 +25,7 @@ export function ShortcutHelpButton({ onClick }: { onClick(): void }) {
   );
 }
 
-export function ShortcutHelp({ open, onClose, flights }: { open: boolean; onClose(): void; flights: boolean }) {
+export function ShortcutHelp({ open, onClose, flights, conflicts = false }: { open: boolean; onClose(): void; flights: boolean; conflicts?: boolean }) {
   const { t } = useApp();
   const closeBtn = useRef<HTMLButtonElement>(null);
 
@@ -53,6 +53,7 @@ export function ShortcutHelp({ open, onClose, flights }: { open: boolean; onClos
     [["S"], t("위성 켜기 / 끄기", "Satellites on / off")],
     [["E"], t("지진 켜기 / 끄기", "Earthquakes on / off")],
     ...(flights ? ([[["F"], t("비행기 켜기 / 끄기", "Flights on / off")]] as [string[], string][]) : []),
+    ...(conflicts ? ([[["C"], t("분쟁 지역 켜기 / 끄기", "Conflict zones on / off")]] as [string[], string][]) : []),
     [["+", "−"], t("확대 / 축소", "Zoom in / out")],
     [["?"], t("이 안내 열기", "Open this list")],
     [["Esc"], t("닫기 · 둘러보기 끝내기", "Close · exit explore")],

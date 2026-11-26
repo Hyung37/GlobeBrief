@@ -1,5 +1,5 @@
 "use client";
-// 둘러보기 단축키: 스페이스바 = 회전 멈춤/시작, S·E·F = 위성·지진·비행기 레이어 켜기/끄기, +/− = 확대·축소, ? = 단축키 안내.
+// 둘러보기 단축키: 스페이스바 = 회전 멈춤/시작, S·E·F·C = 위성·지진·비행기·분쟁 지역 켜기/끄기, +/− = 확대·축소, ? = 단축키 안내.
 // 단축키로는 회전이 멈추지 않는다(멈춤은 지구본 마우스 왼쪽 클릭·한 손가락 끌기만, useAutoRotate).
 import { useEffect, useRef } from "react";
 import type { LayerId } from "./useGlobeLayers";
@@ -9,6 +9,7 @@ export const LAYER_KEYS: Record<LayerId, { code: string; label: string }> = {
   satellites: { code: "KeyS", label: "S" },
   earthquakes: { code: "KeyE", label: "E" },
   flights: { code: "KeyF", label: "F" },
+  conflicts: { code: "KeyC", label: "C" },
 };
 const ZOOM_IN = ["Equal", "NumpadAdd"];
 const ZOOM_OUT = ["Minus", "NumpadSubtract"];

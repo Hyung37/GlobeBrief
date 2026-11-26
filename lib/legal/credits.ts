@@ -4,6 +4,10 @@
 const OPENSKY_CITATION =
   'Matthias Schäfer, Martin Strohmeier, Vincent Lenders, Ivan Martinovic, Matthias Wilhelm. "Bringing Up OpenSky: A Large-scale ADS-B Sensor Network for Research". IPSN 2014.';
 
+/** UCDP 자료를 쓸 때 인용하라는 문헌 (UCDP/PRIO 설명서 v26.1, 내려받기 화면) */
+const UCDP_CITATION =
+  "Gleditsch, N.P., Wallensteen, P., Eriksson, M., Sollenberg, M., & Strand, H. (2002). Armed Conflict 1946–2001: A New Dataset. Journal of Peace Research 39(5): 615–637. · Davies, S., Pettersson, T., & Öberg, M. (2026). Organized violence 1989–2025, and violent political protests. Journal of Peace Research 63(4).";
+
 /** 표시 언어별 문장 (한국어가 기준, 영어는 같은 뜻) */
 export interface Text {
   ko: string;
@@ -149,6 +153,15 @@ export const DATA_CREDITS: DataGroup[] = [
           ko: OPENSKY_CITATION,
           en: OPENSKY_CITATION,
         },
+      },
+      {
+        name: "UCDP (Uppsala Conflict Data Program)",
+        url: "https://ucdp.uu.se",
+        use: {
+          ko: "분쟁 지역: UCDP/PRIO Armed Conflict Dataset(전쟁 국가)과 UCDP GED 후보판(최근 전투 지점)",
+          en: "Conflict zones: UCDP/PRIO Armed Conflict Dataset (countries at war) and UCDP GED Candidate (recent battle sites)",
+        },
+        terms: { ko: `CC BY 4.0. ${UCDP_CITATION}`, en: `CC BY 4.0. ${UCDP_CITATION}` },
       },
     ],
   },

@@ -11,6 +11,7 @@ import { sharpDayTexture, webglRendererName } from "@/lib/globe/texture";
 import { circleRing, epicenterSize, type QuakeWithZone } from "@/lib/layers/earthquakes";
 import { displayAltitude, isKoreanSatellite, satelliteLabel, satelliteModel, satPosition, type SatPosition } from "@/lib/layers/satellites";
 import { flightSummary, type Flight } from "@/lib/layers/flights";
+import type { ConflictPoint } from "@/lib/layers/conflicts";
 import { useApp } from "@/components/providers/AppProvider";
 import { localeOf, translator } from "@/lib/i18n";
 import type { Lang } from "@/lib/contracts/ai";
@@ -40,9 +41,21 @@ export interface GlobeSatellite {
   line2: string;
 }
 
+/** 분쟁 지역 레이어에 넘기는 값: 전쟁 국가(나라 → 전쟁 이름들)와 최근 전투 지점 */
+export interface GlobeConflicts {
+  /** UCDP 연간 자료 연도 (예: 2025) */
+  year: number;
+  countries: Map<string, string[]>;
+  points: ConflictPoint[];
+}
+/** 전투 지점: 진앙 점과 같은 점 층에 그리므로 표시를 붙여 구분한다 */
+type BattlePoint = ConflictPoint & { battle: true };
+const isBattle = (d: object): d is BattlePoint => "battle" in d;
+
 /** 지구본에서 누른 레이어 항목 */
 export type LayerPick =
   | { kind: "quake"; quake: QuakeWithZone }
+  | { kind: "conflict"; point: ConflictPoint }
   | { kind: "satellite"; satellite: GlobeSatellite; position: SatPosition }
   | { kind: "flight"; flight: Flight; position: { lat: number; lng: number } };
 
@@ -126,6 +139,8 @@ interface Props {
   satellites?: GlobeSatellite[];
   /** 비행기 레이어(구독자 전용): 받은 위치에서 속도·방향으로 1초마다 예측 이동. `maxSec`초까지만 예측. 없으면 안 그림 */
   flights?: { list: Flight[]; maxSec: number };
+  /** 분쟁 지역 레이어(UCDP): 전쟁 국가를 빨간 반투명으로, 최근 전투 지점을 주황 점으로. 없으면 안 그림 */
+  conflicts?: GlobeConflicts;
   onLayerPick?(pick: LayerPick): void;
 }
 
@@ -171,7 +186,7 @@ const TIP = "padding:4px 8px;border-radius:8px;color:#fff;font:600 12px Pretenda
 const polygonSideColor = () => "";
 
 // 말풍선 글은 표시 언어를 따르므로 언어마다 한 벌씩 만든다 (언어가 바뀔 때만 지구본이 다시 계산)
-const polygonLabelFor = (lang: Lang) => {
+const polygonLabelFor = (lang: Lang, conflicts: GlobeConflicts | undefined) => {
   const t = translator(lang);
   return (f: object): string => {
     if (isZone(f)) {
@@ -180,7 +195,13 @@ const polygonLabelFor = (lang: Lang) => {
     }
     const code = (f as CountryFeature).code;
     const c = code ? COUNTRY_BY_CODE.get(code) : null;
-    return c ? `<div style="${TIP};background:rgba(2,6,23,.85)">${lang === "en" ? c.name_en : `${c.name_ko} · ${c.name_en}`}</div>` : "";
+    if (!c) return "";
+    const name = lang === "en" ? c.name_en : `${c.name_ko} · ${c.name_en}`;
+    const wars = code ? conflicts?.countries.get(code) : undefined;
+    if (!wars?.length) return `<div style="${TIP};background:rgba(2,6,23,.85)">${name}</div>`;
+    // 분쟁 이름은 UCDP 원문(영어) 그대로
+    const head = t(`⚔ 전쟁 (UCDP ${conflicts!.year}년 기준)`, `⚔ War (UCDP, ${conflicts!.year})`);
+    return `<div style="${TIP};background:rgba(127,29,29,.92)">${name}<br><span style="font-weight:500">${head}: ${esc(wars.join(" / "))}</span></div>`;
   };
 };
 
@@ -206,11 +227,18 @@ function labelVisibility(el: HTMLElement, visible: boolean) {
   if (b.style.transform !== next) b.style.transform = next;
 }
 
-const pointColor = (d: object) => ((d as QuakeWithZone).damage ? "#ef4444" : "#f87171");
+const pointColor = (d: object) => (isBattle(d) ? "#fb923c" : (d as QuakeWithZone).damage ? "#ef4444" : "#f87171");
+/** 전투 지점 크기: 사망자 수의 로그 (1명 ≈ 0.14, 1,000명 ≈ 0.38) */
+const battleSize = (deaths: number) => 0.12 + 0.085 * Math.log10(1 + deaths);
 
 const pointLabelFor = (lang: Lang) => {
   const t = translator(lang);
   return (d: object): string => {
+    if (isBattle(d)) {
+      const n = d.events.toLocaleString(localeOf(lang));
+      const deaths = d.deaths.toLocaleString(localeOf(lang));
+      return `<div style="${TIP};background:rgba(124,45,18,.92)">${t(`전투 지점 · 사건 ${n}건 · 사망 약 ${deaths}명`, `Battle site · ${n} events · about ${deaths} deaths`)} · ${t(`마지막 ${d.lastDate}`, `last ${d.lastDate}`)}<br><span style="font-weight:500">${esc(d.conflictNames.join(" / "))}</span></div>`;
+    }
     const q = d as QuakeWithZone;
     return `<div style="${TIP};background:rgba(127,29,29,.9)">${t(`진앙 · 규모 ${q.mag.toFixed(1)}`, `Epicenter · M${q.mag.toFixed(1)}`)} · ${esc(q.place)}</div>`;
   };
@@ -245,6 +273,7 @@ export default function BriefGlobe({
   quakes = NO_QUAKES,
   satellites = NO_SATS,
   flights,
+  conflicts,
   onLayerPick,
 }: Props) {
   const { t, lang } = useApp();
@@ -253,7 +282,7 @@ export default function BriefGlobe({
   useEffect(() => {
     tRef.current = t;
   }, [t]);
-  const polygonLabel = useMemo(() => polygonLabelFor(lang), [lang]);
+  const polygonLabel = useMemo(() => polygonLabelFor(lang, conflicts), [lang, conflicts]);
   const pointLabel = useMemo(() => pointLabelFor(lang), [lang]);
   const satelliteLabelHtml = useMemo(() => satelliteLabelHtmlFor(lang), [lang]);
   const satPoints = useSatellitePoints(satellites);
@@ -471,6 +500,12 @@ export default function BriefGlobe({
 
   // 나라 다각형 + 지진 피해 범위 원을 한 층에 (원이 나라 위에 살짝 떠 있게)
   const polygons = useMemo<object[]>(() => (zones.length ? [...features, ...zones] : features), [features, zones]);
+  // 진앙 점 + 전투 지점을 한 점 층에
+  const points = useMemo<object[]>(() => {
+    const battles = conflicts?.points.length ? conflicts.points.map((p): BattlePoint => ({ ...p, battle: true })) : null;
+    return battles ? [...quakes, ...battles] : quakes;
+  }, [quakes, conflicts]);
+  const war = conflicts?.countries;
 
   // 지구본은 값(함수)이 바뀐 속성만 다시 계산한다. 위성 위치가 1초마다 바뀌어 다시 그려질 때
   // 나라 다각형·진앙 점을 매번 다시 계산하지 않도록, 아래 함수들은 쓰는 값이 바뀔 때만 새로 만든다.
@@ -479,29 +514,31 @@ export default function BriefGlobe({
       if (isZone(f)) return "rgba(239, 68, 68, 0.28)";
       const code = (f as CountryFeature).code;
       if (code && code === selected) return "rgba(56, 189, 248, 0.40)";
-      if (code && code === hover) return "rgba(255, 255, 255, 0.20)";
+      if (code && code === hover) return war?.has(code) ? "rgba(239, 68, 68, 0.45)" : "rgba(255, 255, 255, 0.20)";
+      if (code && war?.has(code)) return "rgba(220, 38, 38, 0.32)";
       if (code && hot.has(code)) return "rgba(251, 191, 36, 0.30)";
       return "rgba(255, 255, 255, 0.01)";
     },
-    [selected, hover, hot],
+    [selected, hover, hot, war],
   );
   const stroke = useCallback(
     (f: object) => {
       if (isZone(f)) return "rgba(248, 113, 113, 0.95)";
       const code = (f as CountryFeature).code;
       if (code && code === selected) return "rgba(125, 211, 252, 1)";
+      if (code && war?.has(code)) return "rgba(248, 113, 113, 0.9)";
       if (code && hot.has(code)) return "rgba(252, 211, 77, 0.9)";
       if (code && sup.has(code)) return "rgba(186, 230, 253, 0.75)";
       return "rgba(255, 255, 255, 0.25)";
     },
-    [selected, hot, sup],
+    [selected, hot, sup, war],
   );
   const selectedAlt = cloudOpacity(povAlt) > 0.05 ? ALT.selected : ALT.selectedLow;
   const polygonAltitude = useCallback(
     (f: object) => (isZone(f) ? ALT.zone : (f as CountryFeature).code === selected ? selectedAlt : ALT.country),
     [selected, selectedAlt],
   );
-  const pointRadius = useCallback((d: object) => epicenterSize((d as QuakeWithZone).mag) * epicenterScale, [epicenterScale]);
+  const pointRadius = useCallback((d: object) => (isBattle(d) ? battleSize(d.deaths) : epicenterSize((d as QuakeWithZone).mag)) * epicenterScale, [epicenterScale]);
   const onPolygonHover = useCallback((f: object | null) => setHover(f && !isZone(f) ? (f as CountryFeature).code : null), []);
   // ── 비행기 고르기: 누른 곳(화면 픽셀) 가까이에 비행기가 있으면 그 아래 나라보다 비행기를 먼저 고른다 ──
   const flightPoints = useRef<FlightPoint[]>([]);
@@ -527,7 +564,16 @@ export default function BriefGlobe({
     [onLayerPick, onSelect, pickFlightAt],
   );
   const onGlobeClick = useCallback((_at: object, ev?: MouseEvent) => void pickFlightAt(ev), [pickFlightAt]);
-  const onPointClick = useCallback((d: object) => onLayerPick?.({ kind: "quake", quake: d as QuakeWithZone }), [onLayerPick]);
+  const onPointClick = useCallback(
+    (d: object) => {
+      if (isBattle(d)) {
+        const { lat, lng, events, deaths, lastDate, conflictNames } = d;
+        return onLayerPick?.({ kind: "conflict", point: { lat, lng, events, deaths, lastDate, conflictNames } });
+      }
+      onLayerPick?.({ kind: "quake", quake: d as QuakeWithZone });
+    },
+    [onLayerPick],
+  );
   const onObjectClick = useCallback(
     (d: object) => {
       const s = d as SatPoint;
@@ -706,7 +752,7 @@ export default function BriefGlobe({
           htmlTransitionDuration={0}
           htmlElementVisibilityModifier={labelVisibility}
           // ── 지진: 진앙 점(크기 = 규모, 확대할수록 작아짐). 피해 범위 원은 위 다각형 층에 ──
-          pointsData={quakes}
+          pointsData={points}
           pointLat="lat"
           pointLng="lng"
           pointAltitude={ALT.epicenter}

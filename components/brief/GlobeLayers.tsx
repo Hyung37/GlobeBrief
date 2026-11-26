@@ -8,6 +8,7 @@ import type { LayerId, LayerState, LayerToggles } from "./useGlobeLayers";
 import { LAYER_KEYS } from "./useGlobeShortcuts";
 import type { EarthquakesResponse, SatellitesResponse } from "@/lib/layers/service";
 import type { FlightsResponse } from "@/lib/layers/flights-service";
+import type { ConflictsResponse } from "@/lib/layers/conflicts-service";
 import { DAMAGE_MMI } from "@/lib/layers/earthquakes";
 import { satelliteGroupLabel, satelliteLabel } from "@/lib/layers/satellites";
 import { PUBLIC_DATA_MODE } from "@/lib/public-config";
@@ -48,6 +49,15 @@ const LAYERS: { id: LayerId; title: [string, string]; detail: [string, string]; 
     detail: ["전 세계 하늘 위 비행기 · 진행 방향 표시 · OpenSky", "Aircraft in the air worldwide · heading shown · OpenSky"],
     icon: "✈",
     subscriberOnly: FLIGHTS_SUBSCRIBERS_ONLY,
+  },
+  {
+    id: "conflicts",
+    title: ["분쟁 지역 (전쟁)", "Conflict zones (wars)"],
+    detail: [
+      "UCDP 기준 전쟁(한 해 전투 사망 1,000명 이상) 국가 · 최근 90일 전투 지점",
+      "Countries at war by the UCDP standard (1,000+ battle deaths a year) · battle sites in the last 90 days",
+    ],
+    icon: "⚔",
   },
 ];
 
@@ -101,7 +111,7 @@ export function LayerPanel({
     <div
       role="group"
       aria-label={t("지구본 레이어", "Globe layers")}
-      className="absolute inset-x-3 bottom-3 z-20 max-h-[55dvh] overflow-y-auto overscroll-contain rounded-2xl bg-space/90 p-3 text-white shadow-panel ring-1 ring-white/20 backdrop-blur-md sm:inset-x-auto sm:bottom-auto sm:left-16 sm:top-1/2 sm:z-10 sm:w-64 sm:-translate-y-1/2 sm:bg-space/85"
+      className="absolute inset-x-3 bottom-3 z-20 max-h-[45dvh] overflow-y-auto overscroll-contain rounded-2xl bg-space/90 p-3 text-white shadow-panel ring-1 ring-white/20 backdrop-blur-md sm:inset-x-auto sm:bottom-auto sm:left-16 sm:top-1/2 sm:z-10 sm:w-64 sm:-translate-y-1/2 sm:bg-space/85"
     >
       <div className="mb-2 flex items-center justify-between">
         <p className="text-sm font-bold">{t("레이어", "Layers")}</p>
@@ -181,16 +191,20 @@ export function LayerStatus({
   satellites,
   flights,
   flightsAllowed,
+  conflicts,
 }: {
   on: LayerToggles;
   quakes: LayerState<EarthquakesResponse>;
   satellites: LayerState<SatellitesResponse>;
   flights: LayerState<FlightsResponse>;
   flightsAllowed: boolean;
+  /** 분쟁 지역 (회원 둘러보기만) */
+  conflicts?: LayerState<ConflictsResponse>;
 }) {
   const { t, lang } = useApp();
   const showFlights = on.flights && flightsAllowed;
-  if (!on.earthquakes && !on.satellites && !showFlights) return null;
+  const showConflicts = on.conflicts && !!conflicts;
+  if (!on.earthquakes && !on.satellites && !showFlights && !showConflicts) return null;
   const locale = localeOf(lang);
   return (
     <div role="status" aria-label={t("레이어 상태", "Layer status")} className="pointer-events-auto max-w-md space-y-1.5 rounded-2xl bg-space/75 px-4 py-3 ring-1 ring-white/15 backdrop-blur-md">
@@ -291,6 +305,57 @@ export function LayerStatus({
           )}
         </div>
       )}
+      {showConflicts && conflicts && <ConflictStatus state={conflicts} />}
+    </div>
+  );
+}
+
+/** 분쟁 지역: 기준·자료 시점을 꼭 같이 보여 준다 (서비스가 판단한 것이 아니라 UCDP 기준) */
+function ConflictStatus({ state }: { state: LayerState<ConflictsResponse> }) {
+  const { t, lang } = useApp();
+  const locale = localeOf(lang);
+  const d = state.data;
+  if (state.error)
+    return (
+      <Line tone="bad">
+        {t("분쟁 자료를 불러오지 못함", "Couldn't load conflict data")} — {state.error}
+      </Line>
+    );
+  if (!d) return <Line tone="muted">{t("분쟁 자료 불러오는 중…", "Loading conflict data…")}</Line>;
+  const deaths = d.points.reduce((s, p) => s + p.deaths, 0).toLocaleString(locale);
+  return (
+    <div>
+      <Line>
+        {t(
+          `⚔ 전쟁 ${d.wars.length}건 · 나라 ${d.countries.length}곳 · UCDP/PRIO ${d.acd.version} (${d.acd.year}년 기준)`,
+          `⚔ ${d.wars.length} wars · ${d.countries.length} countries · UCDP/PRIO ${d.acd.version} (as of ${d.acd.year})`,
+        )}
+      </Line>
+      {d.events.error ? (
+        <Line tone="bad">
+          {t("최근 전투 지점을 불러오지 못함", "Couldn't load recent battle sites")} — {d.events.error}
+        </Line>
+      ) : (
+        <Line>
+          {d.events.to
+            ? t(
+                `🟠 최근 전투 ${d.events.count.toLocaleString(locale)}건(사망 약 ${deaths}명) · ${d.events.from} ~ ${d.events.to} · UCDP GED 후보판`,
+                `🟠 ${d.events.count.toLocaleString(locale)} recent battles (about ${deaths} deaths) · ${d.events.from} – ${d.events.to} · UCDP GED Candidate`,
+              )
+            : t(`🟠 ${d.events.from} 이후 받은 전투 기록 없음 · UCDP GED 후보판`, `🟠 No battle records since ${d.events.from} · UCDP GED Candidate`)}
+        </Line>
+      )}
+      <Line tone="muted">
+        {t(
+          "빨간 나라 = UCDP 기준 전쟁(국가가 당사자인 분쟁, 한 해 전투 사망 1,000명 이상) · 서비스가 고르지 않고 자료를 그대로 표시 · 사망자는 UCDP 추정치 · 나라에 마우스를 올리면 분쟁 이름(UCDP 원문)",
+          "Red country = war by the UCDP standard (state-based conflict, 1,000+ battle deaths a year) · shown as recorded, not chosen by us · deaths are UCDP estimates · hover a country for the conflict name (UCDP original)",
+        )}
+      </Line>
+      {d.unmapped.length > 0 && (
+        <Line tone="bad">
+          {t(`지도에 칠하지 못한 나라 번호(Gleditsch–Ward): ${d.unmapped.join(", ")}`, `Country codes not on the map (Gleditsch–Ward): ${d.unmapped.join(", ")}`)}
+        </Line>
+      )}
     </div>
   );
 }
@@ -326,6 +391,26 @@ export function LayerPickCard({ pick, onClose }: { pick: LayerPick; onClose(): v
             </p>
             <a href={pick.quake.url} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-semibold text-sky-300 underline">
               {t("USGS 상세 보기", "View details on USGS")}
+            </a>
+          </div>
+        ) : pick.kind === "conflict" ? (
+          <div>
+            <p className="text-xs font-semibold text-orange-300">{t("전투 지점 · UCDP GED 후보판", "Battle site · UCDP GED Candidate")}</p>
+            <p className="mt-0.5 text-base font-bold">{pick.point.conflictNames.join(" / ") || t("분쟁 이름 없음", "Unnamed conflict")}</p>
+            <p className="mt-1 text-sm text-white/85">
+              {t(
+                `사건 ${pick.point.events.toLocaleString(locale)}건 · 사망 약 ${pick.point.deaths.toLocaleString(locale)}명 (UCDP 추정치)`,
+                `${pick.point.events.toLocaleString(locale)} events · about ${pick.point.deaths.toLocaleString(locale)} deaths (UCDP estimate)`,
+              )}
+            </p>
+            <p className="text-xs text-white/65">
+              {t(
+                `마지막 사건 ${pick.point.lastDate} · 위도 ${pick.point.lat.toFixed(1)}° · 경도 ${pick.point.lng.toFixed(1)}° 부근(1° 칸으로 묶음)`,
+                `Last event ${pick.point.lastDate} · around lat ${pick.point.lat.toFixed(1)}°, lon ${pick.point.lng.toFixed(1)}° (grouped in 1° cells)`,
+              )}
+            </p>
+            <a href="https://ucdp.uu.se/" target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-semibold text-sky-300 underline">
+              {t("UCDP 자료 보기", "View UCDP data")}
             </a>
           </div>
         ) : pick.kind === "flight" ? (

@@ -48,6 +48,18 @@ Secrets: `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALPHA_VANTAGE
 4. **(나중에, Supabase 담당자) 추가 잠금**: SQL Editor에서 `20261118120000_hide_article_text.sql` → `20261118130000_drop_translated_text.sql` → `20261118140000_member_approval.sql` 순서로 실행. 웹은 이것 없이도 비회원을 막지만(서버 API), 이 SQL은 공개 키로 DB에 직접 요청하는 것까지 막는다. 언제 실행해도 웹은 그대로 동작한다.
 5. **(나중에, Supabase 담당자) Auth 설정**: Authentication → Sign In / Providers → "Allow new users to sign up" 끄기, "Allow anonymous sign-ins" 꺼짐 확인 → Save changes. Email 공급자는 끄지 않는다. 회원제 시작 뒤 Supabase에 직접 만든 계정은 승인 대기로 보므로 급하지 않다.
 
+## 5-2. 분쟁 지역 레이어 (UCDP)
+
+둘러보기의 "분쟁 지역 (전쟁)" 레이어(회원 전용). 기준은 UCDP를 그대로 따른다: UCDP/PRIO Armed Conflict Dataset의 `intensity_level` 2(한 해 전투 사망 1,000명 이상)인 분쟁의 `gwno_loc` 나라를 칠하고, UCDP GED 후보판에서 그 분쟁의 국가 관련 전투(type 1) 최근 90일을 점으로 찍는다. 코드 `lib/layers/conflicts.ts`(해석)·`conflicts-service.ts`(호출, 12시간 캐시).
+
+1. **토큰**: UCDP API 관리자에게 이메일로 신청(용도 설명, 답변 3~5 영업일, https://ucdp.uu.se/apidocs/). 받은 값을 `.env.local`·배포 환경의 `UCDP_ACCESS_TOKEN`에만 넣는다(서버 전용, 채팅·문서·GitHub 금지). 없으면 레이어에 "토큰이 설정되지 않았습니다"가 뜬다.
+2. **판 번호 갱신**: 판 번호를 꼭 붙여 부르는 API라 새 판이 나와도 저절로 바뀌지 않는다. apidocs 화면에서 최신 판을 확인해
+   - 연간(매년 봄 무렵): `UCDP_ACD_VERSION` (예: 26.1 → 27.1). 자료 연도는 판 번호에서 계산(26.1 → 2025).
+   - 후보판(매달): `UCDP_CANDIDATE_VERSIONS`에 최근 90일을 덮는 판을 쉼표로 (예: 분기판 `26.01.26.09` + 월간판 `26.0.10`). 화면에 받은 자료의 마지막 날짜가 표시된다.
+   - 바꾼 뒤 서버를 다시 시작/배포 (캐시 12시간).
+3. **호출 수**: 12시간마다 연간 1번 + 후보판 쪽 수만큼(쪽당 1,000건). 하루 한도 5,000번(오류 포함)에 한참 못 미친다.
+4. **출처**: 자료 출처 화면(`/credits`)에 CC BY 4.0과 인용 문헌을 적었다. 레이어 화면에는 자료 판·연도·기간을 늘 함께 보여 준다.
+
 ## 6. 장애 대응
 | 증상 | 확인 | 조치 |
 | --- | --- | --- |

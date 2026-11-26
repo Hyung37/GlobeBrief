@@ -1,5 +1,5 @@
 "use client";
-// 둘러보기 화면의 재미 레이어(위성·지진·비행기): 켜기/끄기(브라우저에 기억) + 자료 받기.
+// 둘러보기 화면의 재미 레이어(위성·지진·비행기·분쟁 지역): 켜기/끄기(브라우저에 기억) + 자료 받기.
 // 둘러보기 중이고 켜져 있을 때만 서버에 묻는다. 비행기는 구독자일 때만 묻는다(서버도 다시 확인).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "@/components/providers/AppProvider";
@@ -7,26 +7,30 @@ import { useApi } from "@/lib/client/hooks";
 import { FLIGHT_REFRESH_SEC, fromTuple, type Flight } from "@/lib/layers/flights";
 import type { FlightsResponse } from "@/lib/layers/flights-service";
 import type { EarthquakesResponse, SatellitesResponse } from "@/lib/layers/service";
+import type { ConflictsResponse } from "@/lib/layers/conflicts-service";
 
-export type LayerId = "satellites" | "earthquakes" | "flights";
+export type LayerId = "satellites" | "earthquakes" | "flights" | "conflicts";
 export type LayerToggles = Record<LayerId, boolean>;
 
 const STORAGE_KEY = "globebrief.layers";
-const DEFAULT: LayerToggles = { satellites: false, earthquakes: false, flights: false };
+const DEFAULT: LayerToggles = { satellites: false, earthquakes: false, flights: false, conflicts: false };
 /** 지진은 서버가 10분마다 새로 받으므로 화면도 10분마다 다시 묻는다 */
 const EARTHQUAKE_REFRESH_MS = 10 * 60_000;
 
 function readStored(): LayerToggles {
   try {
     const v = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
-    return { satellites: v?.satellites === true, earthquakes: v?.earthquakes === true, flights: v?.flights === true };
+    return { satellites: v?.satellites === true, earthquakes: v?.earthquakes === true, flights: v?.flights === true, conflicts: v?.conflicts === true };
   } catch {
     return DEFAULT;
   }
 }
 
-/** `flightsAllowed`: 비행기 레이어를 열어 줄지 (lib/auth/plan.ts canSeeFlights — 구독자 전용이 켜져 있으면 서버가 다시 확인한다) */
-export function useGlobeLayers(active: boolean, flightsAllowed: boolean) {
+/**
+ * `flightsAllowed`: 비행기 레이어를 열어 줄지 (lib/auth/plan.ts canSeeFlights — 구독자 전용이 켜져 있으면 서버가 다시 확인한다)
+ * `conflictsAllowed`: 분쟁 지역 레이어를 쓸지 (회원 둘러보기만 — 비회원 둘러보기는 위성·지진만. 서버도 회원인지 다시 확인한다)
+ */
+export function useGlobeLayers(active: boolean, flightsAllowed: boolean, conflictsAllowed = false) {
   // 둘러보기 화면은 처음 그릴 때 보이지 않으므로, 저장된 값을 바로 읽어도 서버 화면과 어긋나지 않는다
   const [on, setOn] = useState<LayerToggles>(() => (typeof window === "undefined" ? DEFAULT : readStored()));
 
@@ -49,6 +53,8 @@ export function useGlobeLayers(active: boolean, flightsAllowed: boolean) {
   const flights = useLayer<FlightsResponse>(flightsOn, "/api/layers/flights");
   const flightItems = flights.data?.items;
   const flightList = useMemo<Flight[] | null>(() => (flightItems ? flightItems.map(fromTuple) : null), [flightItems]);
+  // 분쟁 자료는 서버가 12시간마다 새로 받는다 (연간·월간 자료라 화면이 다시 물을 필요 없음)
+  const conflicts = useLayer<ConflictsResponse>(active && on.conflicts && conflictsAllowed, "/api/layers/conflicts");
 
   const reloadQuakes = quakes.reload;
   useEffect(() => {
@@ -66,7 +72,7 @@ export function useGlobeLayers(active: boolean, flightsAllowed: boolean) {
     return () => window.clearInterval(id);
   }, [flightsOn, reloadFlights, flightRefreshMs]);
 
-  return { on, toggle, quakes, satellites, flights, flightList, flightsAllowed };
+  return { on, toggle, quakes, satellites, flights, flightList, flightsAllowed, conflicts, conflictsAllowed };
 }
 
 export interface LayerState<T> {
