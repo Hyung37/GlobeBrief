@@ -3,6 +3,7 @@ import { assertSameOriginJson, requireLiveMode } from "@/lib/auth/server";
 import { loginEmail, parseSchoolDomains, validateSignup } from "@/lib/auth/rules";
 import { listAllUsers } from "@/lib/auth/admin-users";
 import { memberInfoOf } from "@/lib/auth/member";
+import { clientIp, createRateLimiter, SIGNUP_LIMITS, signupFlood } from "@/lib/auth/rate-limit";
 import { POLICY_VERSION } from "@/lib/legal/policy";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
@@ -12,17 +13,27 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
  * 계정은 service role로 만든다(내부 주소라 확인 메일을 보내지 않음). 아이디·생년월일·성별은 user_metadata → 트리거 → profiles.
  * 승인 상태(pending)·학교 이메일·이름·학번·동의 기록은 사용자가 고칠 수 없는 app_metadata에 (SQL 없이 동작 — lib/auth/member.ts).
  * 상태·역할은 요청에서 받지 않는다.
+ * 남용 막기(2026-11-26): 같은 IP 15분 5번(서버마다) + 전체 1시간 30건·승인 대기 200개(계정 목록 기준, 모든 서버 공통).
  */
+const perIp = createRateLimiter({ limit: SIGNUP_LIMITS.perIp, windowMs: SIGNUP_LIMITS.ipWindowMs });
+const tooMany = (sec: number) =>
+  new ApiError(429, "TOO_MANY_SIGNUPS", `가입 신청이 너무 많습니다. 약 ${Math.ceil(sec / 60)}분 뒤에 다시 시도해 주세요.`, true);
+
 export const POST = handler(async (req: Request) => {
   requireLiveMode();
   assertSameOriginJson(req);
+  const ip = perIp.hit(clientIp(req));
+  if (!ip.ok) throw tooMany(ip.retryAfterSec);
   const v = validateSignup(await jsonBody(req), { schoolDomains: parseSchoolDomains(process.env.NEXT_PUBLIC_SCHOOL_EMAIL_DOMAINS) });
   if (!v.ok) throw new ApiError(v.code ? 503 : 400, v.code ?? "INVALID_INPUT", v.message);
   const { username, password, schoolEmail, fullName, studentId, birthDate, gender, agreeOptional } = v.value;
 
   const admin = createSupabaseAdminClient();
+  const users = await listAllUsers(admin);
+  const flood = signupFlood(users);
+  if (flood) throw tooMany(flood.retryAfterSec);
   // 학교 이메일·학번은 한 계정에 하나 — 로그인 계정 목록(app_metadata.member)에서 확인
-  for (const u of await listAllUsers(admin)) {
+  for (const u of users) {
     const info = memberInfoOf(u.app_metadata);
     if (info.schoolEmail === schoolEmail) throw new ApiError(409, "ALREADY_REGISTERED", "이미 가입 신청한 학교 이메일입니다.");
     if (info.studentId === studentId) throw new ApiError(409, "ALREADY_REGISTERED", "이미 가입 신청한 학번입니다.");

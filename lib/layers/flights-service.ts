@@ -4,7 +4,7 @@ import "server-only";
 // 누가 하루 종일 켜 둬도 하루 크레딧(계정 4,000 · 익명 400) 안에 든다 (lib/layers/flights.ts).
 // 키(OPENSKY_CLIENT_ID·OPENSKY_CLIENT_SECRET)는 서버 전용. 값은 로그·응답에 쓰지 않는다.
 import { ApiError } from "../api/http";
-import { cached } from "./cache";
+import { cached, shared } from "./cache";
 import { FLIGHT_REFRESH_SEC, parseOpenSkyStates, toTuple, type FlightTuple } from "./flights";
 import { UA, offline, offlineError } from "./service";
 
@@ -60,7 +60,8 @@ class RateLimited extends ApiError {
 const loadFlights = cached<FlightsResponse>(
   () => refreshSec() * 1000,
   (e) => (e instanceof RateLimited ? e.waitSec * 1000 : 60_000),
-  async () => {
+  // 모든 서버가 같은 결과를 나눠 써서 OpenSky 크레딧이 서버 수만큼 늘지 않게 (한도 초과·오류는 저장되지 않음)
+  shared("layers:flights:v1", () => refreshSec(), async () => {
     const c = credentials();
     const headers: Record<string, string> = { ...UA };
     if (c) headers.Authorization = `Bearer ${await accessToken(c)}`;
@@ -88,7 +89,7 @@ const loadFlights = cached<FlightsResponse>(
       refreshSec: refreshSec(),
       creditsRemaining: Number.isFinite(remaining) && res.headers.has("X-Rate-Limit-Remaining") ? remaining : null,
     };
-  },
+  }),
 );
 
 /** 구독자 확인은 API 라우트가 먼저 한다 (requireSubscriber) */

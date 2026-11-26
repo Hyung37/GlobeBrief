@@ -1,7 +1,7 @@
 "use client";
-// 관리자 화면: 가입 신청 승인·거절, 회원 탈퇴 처리. 권한은 서버(requireAdmin)가 세션으로 확인한다 — 이 화면은 보여 주기만.
-// 관리자 지정은 SQL로만 한다 (docs/RUNBOOK.md 회원 승인 절).
-import { useState } from "react";
+// 관리자 화면: 가입 신청 승인·거절, 회원 탈퇴 처리, 비밀번호 재설정(로그인 3번 실패로 잠긴 계정 풀기).
+// 권한은 서버(requireAdmin)가 세션으로 확인한다 — 이 화면은 보여 주기만. 관리자 지정은 환경 변수 ADMIN_USER_IDS (docs/RUNBOOK.md 5-1).
+import { Fragment, useState } from "react";
 import type { AdminUserRow } from "@/lib/auth/member";
 import { apiFetch } from "@/lib/client/api";
 import { useApi } from "@/lib/client/hooks";
@@ -9,6 +9,7 @@ import { useAccount } from "@/lib/client/account";
 import { formatDateTime } from "@/lib/client/format";
 import { useApp } from "@/components/providers/AppProvider";
 import { StateBox } from "@/components/shared/ui";
+import { checkPassword } from "@/lib/auth/rules";
 
 export default function AdminPage() {
   const acc = useAccount();
@@ -16,6 +17,8 @@ export default function AdminPage() {
   const { state, reload } = useApi<AdminUserRow[]>(acc.user?.role === "admin" ? "/api/admin/users" : null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  /** 비밀번호 재설정 칸을 연 계정과 입력한 임시 비밀번호 */
+  const [reset, setReset] = useState<{ id: string; password: string } | null>(null);
 
   if (acc.status === "loading") return <StateBox kind="loading" title={t("확인 중", "Checking")} />;
   if (acc.user?.role !== "admin") return <StateBox kind="unsupported" title={t("관리자만 쓸 수 있는 화면입니다", "Only admins can use this page")} />;
@@ -34,6 +37,30 @@ export default function AdminPage() {
     try {
       await apiFetch(`/api/admin/users/${u.user_id}`, { method: "POST", body: JSON.stringify({ action }) });
       setMessage({ tone: "ok", text: action === "approve" ? t(`${who} 승인했습니다.`, `Approved ${who}.`) : t(`${who} 삭제했습니다.`, `Deleted ${who}.`) });
+      reload();
+    } catch (e) {
+      setMessage({ tone: "bad", text: errorText(e, "처리하지 못했습니다.", "Couldn't complete the action.") });
+    }
+    setBusy(null);
+  };
+
+  const resetPassword = async (u: AdminUserRow) => {
+    if (!reset || reset.id !== u.user_id) return;
+    const who = `${u.full_name ?? t("(이름 없음)", "(no name)")} · ${u.username ?? u.user_id}`;
+    const bad = checkPassword(reset.password, u.username ?? "", lang);
+    if (bad) return setMessage({ tone: "bad", text: bad });
+    setBusy(u.user_id);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/admin/users/${u.user_id}`, { method: "POST", body: JSON.stringify({ action: "reset_password", password: reset.password }) });
+      setMessage({
+        tone: "ok",
+        text: t(
+          `${who} 비밀번호를 바꾸고 잠금을 풀었습니다. 본인에게 임시 비밀번호를 직접 알려 주고, 로그인 후 설정에서 바꾸게 하세요.`,
+          `Reset the password for ${who} and unlocked the account. Tell them the temporary password directly and ask them to change it in Settings.`,
+        ),
+      });
+      setReset(null);
       reload();
     } catch (e) {
       setMessage({ tone: "bad", text: errorText(e, "처리하지 못했습니다.", "Couldn't complete the action.") });
@@ -66,10 +93,12 @@ export default function AdminPage() {
         </thead>
         <tbody>
           {list.map((u) => (
-            <tr key={u.user_id} className="border-b border-line/60">
+            <Fragment key={u.user_id}>
+            <tr className="border-b border-line/60">
               <td className="px-2 py-2 font-semibold">
                 {u.full_name ?? <span className="text-muted">—</span>}
                 {u.role === "admin" && <span className="ml-1.5 rounded bg-accent-2-soft px-1.5 text-[11px] font-bold text-accent-2">{t("관리자", "Admin")}</span>}
+                {u.locked && <span className="ml-1.5 rounded bg-bad-soft px-1.5 text-[11px] font-bold text-bad">{t("잠김", "Locked")}</span>}
               </td>
               <td className="px-2 py-2">{u.student_id ?? "—"}</td>
               <td className="px-2 py-2">{u.school_email ?? "—"}</td>
@@ -81,6 +110,16 @@ export default function AdminPage() {
                     {t("승인", "Approve")}
                   </button>
                 )}
+                {kind === "member" && u.username !== acc.user?.username && (
+                  <button
+                    disabled={!!busy}
+                    aria-expanded={reset?.id === u.user_id}
+                    onClick={() => setReset((r) => (r?.id === u.user_id ? null : { id: u.user_id, password: "" }))}
+                    className={`mr-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ring-1 disabled:opacity-50 ${u.locked ? "bg-bad text-white ring-bad" : "bg-white text-ink-2 ring-line"}`}
+                  >
+                    {t("비밀번호 재설정", "Reset password")}
+                  </button>
+                )}
                 {u.role !== "admin" && (
                   <button disabled={!!busy} onClick={() => act(u, "remove")} className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-bad ring-1 ring-bad/30 disabled:opacity-50">
                     {kind === "pending" ? t("거절(삭제)", "Decline (delete)") : t("탈퇴 처리", "Remove member")}
@@ -88,6 +127,43 @@ export default function AdminPage() {
                 )}
               </td>
             </tr>
+            {reset?.id === u.user_id && (
+              <tr className="border-b border-line/60 bg-soft/60">
+                <td colSpan={6} className="px-2 py-3">
+                  <form
+                    className="flex flex-wrap items-end gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void resetPassword(u);
+                    }}
+                  >
+                    <label className="flex flex-col gap-1 text-xs font-bold">
+                      {t("임시 비밀번호 (8~64자, 영문+숫자)", "Temporary password (8–64 chars, letters + numbers)")}
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={reset.password}
+                        onChange={(e) => setReset({ id: u.user_id, password: e.target.value })}
+                        className="h-9 w-64 rounded-lg bg-white px-3 text-sm font-normal ring-1 ring-line outline-none focus:ring-2 focus:ring-accent"
+                      />
+                    </label>
+                    <button disabled={!!busy || !reset.password} className="h-9 rounded-lg bg-accent px-3 text-xs font-bold text-white disabled:opacity-50">
+                      {t("바꾸고 잠금 풀기", "Change and unlock")}
+                    </button>
+                    <button type="button" onClick={() => setReset(null)} className="h-9 rounded-lg bg-white px-3 text-xs font-semibold ring-1 ring-line">
+                      {t("취소", "Cancel")}
+                    </button>
+                    <p className="w-full text-xs text-muted">
+                      {t(
+                        "본인 확인 후 바꾸세요. 임시 비밀번호는 본인에게만 직접 알려 주고, 로그인 후 설정 → 비밀번호 변경에서 바꾸게 안내하세요.",
+                        "Verify the person first. Share the temporary password only with them and ask them to change it in Settings → Change password.",
+                      )}
+                    </p>
+                  </form>
+                </td>
+              </tr>
+            )}
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -99,8 +175,8 @@ export default function AdminPage() {
       <h1 className="text-2xl font-extrabold tracking-tight">{t("관리자 · 회원 관리", "Admin · Members")}</h1>
       <p className="text-sm text-muted">
         {t(
-          "이름·학번을 수강생 명단과 대조해 수업 관계자만 승인하세요. 거절하거나 탈퇴 처리하면 계정과 개인 기록이 즉시 삭제됩니다.",
-          "Check names and student IDs against the class roster and approve only people in the class. Declining or removing a member deletes the account and personal records immediately.",
+          "이름·학번을 수강생 명단과 대조해 수업 관계자만 승인하세요. 거절하거나 탈퇴 처리하면 계정과 개인 기록이 즉시 삭제됩니다. 비밀번호를 3번 틀려 '잠김'이 된 회원은 본인 확인 후 비밀번호를 재설정하면 풀립니다.",
+          "Check names and student IDs against the class roster and approve only people in the class. Declining or removing a member deletes the account and personal records immediately. A member marked 'Locked' after 3 wrong passwords is unlocked when you reset their password after verifying them.",
         )}
       </p>
       {message && (

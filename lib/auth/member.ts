@@ -1,5 +1,5 @@
 // 회원제 규칙 (2026-11-18) — 서버(최종 판단)와 화면(잠금 표시)이 같은 규칙을 쓴다.
-// 가입 → 관리자 승인(Supabase Auth app_metadata.member_status = approved) → 로그인. 관리자는 환경 변수 ADMIN_USERNAMES.
+// 가입 → 관리자 승인(Supabase Auth app_metadata.member_status = approved) → 로그인. 관리자는 환경 변수 ADMIN_USER_IDS(계정 고유 ID).
 // 승인된 회원만 뉴스·기사·주가·AI 브리핑·비행기·관심 기능을 쓴다.
 // 비회원은 첫 화면(로그인·회원가입·둘러보기: 지구본·위성·지진·나라 이름)과 약관·처리방침·출처만.
 // 시연 모드(demo)는 로그인이 없는 개발·자동 테스트용이라 잠그지 않는다 — 공개 배포에는 live만 쓴다.
@@ -31,15 +31,22 @@ export function memberStatusOf(user: { app_metadata?: Record<string, unknown> | 
   return Number.isFinite(created) && created < CUTOFF_MS ? "approved" : "pending";
 }
 
-/** 관리자 아이디 목록 (서버 환경 변수 ADMIN_USERNAMES, 쉼표로 여러 개) — SQL 없이 운영자가 정한다 */
-export function parseAdminUsernames(v: string | undefined): string[] {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * 관리자 계정 고유 ID 목록 (서버 환경 변수 ADMIN_USER_IDS, 쉼표로 여러 개) — SQL 없이 운영자가 정한다.
+ * 아이디(로그인 이메일)로 정하지 않는다: 사용자가 자기 이메일을 바꿀 수 있어, 관리자 아이디로 바꿔 관리자가 되는 길을 막는다.
+ * ID는 `npm run admin:user-id -- <아이디>`로 찾는다 (scripts/find-user-id.ts).
+ */
+export function parseAdminIds(v: string | undefined): string[] {
   return (v ?? "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
+    .filter((s) => UUID.test(s));
 }
 
-export const roleOf = (username: string | null, admins: string[]): Role => (username && admins.includes(username) ? "admin" : "member");
+/** `userId`: 세션(getUser)에서 얻은 계정 ID만 넣는다 */
+export const roleOf = (userId: string | null, adminIds: string[]): Role => (userId && adminIds.includes(userId.toLowerCase()) ? "admin" : "member");
 
 /** 가입 때 받은 학교 이메일·이름·학번 (app_metadata.member — 관리자 승인용, 사용자는 못 고침) */
 export function memberInfoOf(appMeta: Record<string, unknown> | null | undefined): { schoolEmail: string | null; fullName: string | null; studentId: string | null } {
@@ -71,7 +78,37 @@ export function adminAccess(i: { mode: Mode; signedIn: boolean; status: MemberSt
 /** 관리자가 이 계정을 지울(거절·탈퇴 처리) 수 있는지. 자기 자신과 다른 관리자는 안 된다 */
 export function canAdminRemove(actorId: string, target: { id: string; role: Role }): { ok: true } | { ok: false; message: string } {
   if (target.id === actorId) return { ok: false, message: "자기 계정은 관리자 화면에서 지울 수 없습니다. 설정의 회원 탈퇴를 쓰세요." };
-  if (target.role === "admin") return { ok: false, message: "관리자 계정은 지울 수 없습니다. 먼저 ADMIN_USERNAMES에서 빼세요." };
+  if (target.role === "admin") return { ok: false, message: "관리자 계정은 지울 수 없습니다. 먼저 ADMIN_USER_IDS에서 빼세요." };
+  return { ok: true };
+}
+
+// ── 로그인 잠금 (2026-11-26 결정): 비밀번호를 3번 틀리면 잠기고, 관리자에게 문의해 비밀번호를 재설정해야 풀린다 ──
+// 기록은 로그인 계정 app_metadata(사용자가 못 고침, 모든 서버 공통)에: login_failures(틀린 횟수), locked_at(잠긴 시각)
+export const LOGIN_MAX_FAILURES = 3;
+
+export function loginLockOf(appMeta: Record<string, unknown> | null | undefined): { failures: number; locked: boolean } {
+  const n = appMeta?.login_failures;
+  const failures = typeof n === "number" && Number.isInteger(n) && n > 0 ? n : 0;
+  return { failures, locked: failures >= LOGIN_MAX_FAILURES };
+}
+
+/** 한 번 틀렸을 때의 app_metadata (나머지 값은 그대로 — 관리자 API는 app_metadata를 통째로 바꾼다) */
+export function withLoginFailure(appMeta: Record<string, unknown> | null | undefined, now: string): Record<string, unknown> {
+  const failures = loginLockOf(appMeta).failures + 1;
+  return { ...(appMeta ?? {}), login_failures: failures, ...(failures >= LOGIN_MAX_FAILURES && { locked_at: now }) };
+}
+
+/** 로그인 성공·관리자 재설정: 틀린 기록을 지운다 */
+export function withLoginReset(appMeta: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  const rest = { ...(appMeta ?? {}) };
+  delete rest.login_failures;
+  delete rest.locked_at;
+  return rest;
+}
+
+/** 관리자가 이 계정의 비밀번호를 재설정할 수 있는지. 자기 계정은 설정 화면에서 바꾼다 */
+export function canAdminResetPassword(actorId: string, targetId: string): { ok: true } | { ok: false; message: string } {
+  if (actorId === targetId) return { ok: false, message: "자기 비밀번호는 설정 화면에서 바꾸세요." };
   return { ok: true };
 }
 
@@ -84,15 +121,29 @@ export interface AdminUserRow {
   school_email: string | null;
   status: MemberStatus;
   role: Role;
+  /** 로그인 3번 실패로 잠김 */
+  locked: boolean;
   created_at: string;
 }
 
-/** 관리자 요청 { action: "approve" | "remove" } + 대상 ID(주소의 UUID). 그 밖의 값은 거부 */
-export function parseAdminAction(id: string, raw: unknown): { ok: true; id: string; action: "approve" | "remove" } | { ok: false; message: string } {
+export type AdminAction =
+  | { ok: true; id: string; action: "approve" | "remove" }
+  | { ok: true; id: string; action: "reset_password"; password: string }
+  | { ok: false; message: string };
+
+/**
+ * 관리자 요청 { action: "approve" | "remove" | "reset_password", password? } + 대상 ID(주소의 UUID). 그 밖의 값은 거부.
+ * 새 비밀번호의 규칙(길이·영문+숫자·아이디 포함 금지)은 대상 아이디를 아는 API에서 확인한다.
+ */
+export function parseAdminAction(id: string, raw: unknown): AdminAction {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return { ok: false, message: "계정 ID가 올바르지 않습니다." };
-  const action = ((raw ?? {}) as Record<string, unknown>).action;
-  if (action !== "approve" && action !== "remove") return { ok: false, message: "action은 approve 또는 remove입니다." };
-  return { ok: true, id: id.toLowerCase(), action };
+  const o = (raw ?? {}) as Record<string, unknown>;
+  if (o.action === "reset_password") {
+    if (typeof o.password !== "string" || !o.password) return { ok: false, message: "새 비밀번호를 입력해 주세요." };
+    return { ok: true, id: id.toLowerCase(), action: "reset_password", password: o.password };
+  }
+  if (o.action !== "approve" && o.action !== "remove") return { ok: false, message: "action은 approve, remove, reset_password입니다." };
+  return { ok: true, id: id.toLowerCase(), action: o.action };
 }
 
 /** 로그인 없이 열리는 화면 (그 밖의 화면은 비회원에게 로그인 안내만 보인다) */

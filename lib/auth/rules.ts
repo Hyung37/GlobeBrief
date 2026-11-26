@@ -204,6 +204,23 @@ export function validateDeleteAccount(raw: unknown): { ok: true; value: { passwo
   return { ok: true, value: { password } };
 }
 
+/** 설정에서 비밀번호 변경 { currentPassword, newPassword }. 새 비밀번호는 가입 규칙과 같고, 현재와 달라야 한다 */
+export function validateChangePassword(
+  raw: unknown,
+  username: string,
+  lang: Lang = "ko",
+): { ok: true; value: { currentPassword: string; newPassword: string } } | Invalid {
+  const t = translator(lang);
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const currentPassword = typeof o.currentPassword === "string" ? o.currentPassword : "";
+  const newPassword = typeof o.newPassword === "string" ? o.newPassword : "";
+  if (!currentPassword) return { ok: false, field: "currentPassword", message: t("현재 비밀번호를 입력해 주세요.", "Enter your current password.") };
+  const bad = checkPassword(newPassword, username, lang);
+  if (bad) return { ok: false, field: "newPassword", message: bad };
+  if (newPassword === currentPassword) return { ok: false, field: "newPassword", message: t("새 비밀번호가 현재 비밀번호와 같습니다.", "The new password is the same as the current one.") };
+  return { ok: true, value: { currentPassword, newPassword } };
+}
+
 export function validateLogin(raw: unknown): { ok: true; value: { username: string; password: string } } | Invalid {
   const o = (raw ?? {}) as Record<string, unknown>;
   const username = String(o.username ?? "").trim().toLowerCase();

@@ -26,6 +26,7 @@ import {
 import { PUBLIC_DATA_MODE } from "@/lib/public-config";
 import { ApiClientError } from "@/lib/client/api";
 import { operatorInfo } from "@/lib/legal/policy";
+import { LOGIN_MAX_FAILURES } from "@/lib/auth/member";
 import { useApp } from "@/components/providers/AppProvider";
 
 /** 로그인 후 돌아갈 곳. 이 사이트 안의 경로만 허용 (외부 주소로 보내는 공격 방지) */
@@ -149,6 +150,28 @@ function PendingApproval({ where }: { where: "signup" | "login" }) {
   );
 }
 
+/** 로그인 3번 실패로 잠긴 계정 안내 — 관리자에게 문의해 비밀번호를 재설정받아야 풀린다 */
+function LockedNotice() {
+  const { t } = useApp();
+  const contact = operatorInfo().contact;
+  return (
+    <section role="alert" aria-label={t("계정 잠김", "Account locked")} className="mt-5 rounded-2xl bg-bad-soft p-4 ring-1 ring-bad/20">
+      <p className="text-sm font-extrabold text-bad">{t(`비밀번호를 ${LOGIN_MAX_FAILURES}번 틀려 계정이 잠겼습니다`, `Your account is locked after ${LOGIN_MAX_FAILURES} wrong passwords`)}</p>
+      <p className="mt-1.5 text-xs leading-relaxed text-ink-2">
+        {contact
+          ? t(
+              `${contact}로 문의해 본인 확인 후 비밀번호를 재설정받으세요. 받은 임시 비밀번호로 로그인한 뒤 설정 → 비밀번호 변경에서 바꾸세요.`,
+              `Contact ${contact} to verify yourself and have your password reset. Log in with the temporary password, then change it in Settings → Change password.`,
+            )
+          : t(
+              "관리자(수업 담당자)에게 문의해 본인 확인 후 비밀번호를 재설정받으세요. 받은 임시 비밀번호로 로그인한 뒤 설정 → 비밀번호 변경에서 바꾸세요.",
+              "Ask the admin (course staff) to verify you and reset your password. Log in with the temporary password, then change it in Settings → Change password.",
+            )}
+      </p>
+    </section>
+  );
+}
+
 function AlreadyIn() {
   const acc = useAccount();
   const { t } = useApp();
@@ -173,6 +196,7 @@ export function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [lockedOut, setLockedOut] = useState(false);
   const [busy, setBusy] = useState(false);
 
   if (acc.user && !busy) return <AlreadyIn />;
@@ -182,12 +206,14 @@ export function LoginForm() {
     setBusy(true);
     setError(null);
     setPending(false);
+    setLockedOut(false);
     try {
       await login(username, password);
       toast(t("로그인했습니다", "Logged in"));
       router.replace(next);
     } catch (err) {
       if (err instanceof ApiClientError && err.code === "PENDING_APPROVAL") setPending(true);
+      else if (err instanceof ApiClientError && err.code === "ACCOUNT_LOCKED") setLockedOut(true);
       else setError(errorText(err, "로그인하지 못했습니다.", "Login failed."));
       setBusy(false);
     }
@@ -197,6 +223,7 @@ export function LoginForm() {
     <Shell title={t("로그인", "Log in")} sub={t("관리자 승인을 받은 회원만 로그인할 수 있습니다.", "Only members approved by an admin can log in.")}>
       {DEMO && <DemoNotice />}
       {pending && <PendingApproval where="login" />}
+      {lockedOut && <LockedNotice />}
       <form onSubmit={submit} className={`mt-6 space-y-4 ${DEMO ? "opacity-70" : ""}`} aria-describedby={DEMO ? "demo-preview" : undefined} noValidate>
         <Field label={t("아이디", "ID")} id="login-username">
           <input id="login-username" className={input} autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} required />
@@ -204,6 +231,9 @@ export function LoginForm() {
         <Field label={t("비밀번호", "Password")} id="login-password">
           <input id="login-password" className={input} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </Field>
+        <p className="-mt-2 text-xs text-muted">
+          {t(`비밀번호를 ${LOGIN_MAX_FAILURES}번 틀리면 계정이 잠기고, 관리자에게 문의해야 풀립니다.`, `After ${LOGIN_MAX_FAILURES} wrong passwords the account is locked until an admin resets it.`)}
+        </p>
         {error && (
           <p role="alert" className="rounded-xl bg-bad-soft px-3 py-2 text-sm font-semibold text-bad">
             {error}

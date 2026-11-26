@@ -1,5 +1,26 @@
 # STATUS — 2026-11-26
 
+## 2026-11-26 로그인 3회 잠금 · 관리자 비밀번호 재설정 · 설정에서 비밀번호 변경
+
+| 항목 | 내용 |
+| --- | --- |
+| **결정** | 학교 이메일은 관리자 확인용(인증 안 함), 가입 오류 문구 통일 안 함, 로그인 3번 틀리면 잠금 → 관리자에게 문의해 비밀번호 재설정, 설정에서 비밀번호 변경 |
+| **코드** | 규칙 `lib/auth/member.ts`(`LOGIN_MAX_FAILURES`·`loginLockOf`·`withLoginFailure`·`withLoginReset`·`canAdminResetPassword`, `parseAdminAction`에 `reset_password`), `rules.ts` `validateChangePassword`. 로그인 API: 아이디로 계정 찾기(`findLoginAccount`, profiles.username → 계정 → 이메일 일치 확인) → 잠겼으면 비밀번호 확인 없이 403 `ACCOUNT_LOCKED` → 틀리면(400만) 횟수 기록·3번째에 잠금 → 성공하면 기록 삭제. 관리자 API `reset_password`(새 비밀번호 + 잠금 해제, 자기 계정 불가). `/api/auth/change-password`(세션 계정만, 현재 비밀번호 확인 후 변경). 화면: 로그인 잠김 안내·경고 문구, 관리자 "잠김" 표시·재설정 칸, 설정 "비밀번호 변경" 카드. 처리방침 자동 생성 항목에 로그인 실패 기록 추가 |
+| **검사** | 테스트 먼저 `login-lock.test.ts` 7개(잠금 규칙·다른 app_metadata 보존·재설정 요청·자기 계정·변경 검증). 단위 366개, `tsc`·eslint 0, e2e 58개(시연 모드에서 change-password도 DEMO_MODE로 거절). **실제 계정으로 잠금→재설정→변경은 운영 Supabase가 필요해 확인 안 함** |
+
+## 2026-11-26 냉정한 점검 결과 반영 (배포 전 수정)
+
+| 항목 | 내용 |
+| --- | --- |
+| **점검** | 서버 보안·정확성은 별도 검토자가 독립적으로 보고, 주요 항목은 코드로 다시 확인. 빌드 결과물·의존성 취약점(0건) 직접 확인 |
+| **2 미국 시세가 Vercel에서 깨짐** | `us.mjs`가 실행 중 `data/`에 파일을 써서(Vercel은 읽기 전용) 호출 후 오류·한도만 소모. → 쓸 수 있는 폴더(`QUOTES_DATA_DIR` > Vercel `/tmp/globebrief` > 로컬 `data/`), 쓰기·읽기 실패는 무시하고 받은 시세는 돌려줌, 그날 거래일까지 다 들어온 시세는 공유 캐시(종목·거래일별)로 여러 서버가 나눠 씀(`setDailyFetcher`). Vercel에서는 서버별 호출 수 표시를 숨김 |
+| **3 `.env.local`이 서버 함수에 포함** | 쓰지 않던 `loadEnv()`(실행 중 `.env.local` 읽기)가 krx.mjs에 있어 빌드가 프로젝트 전체를 함수 묶음에 넣음(681파일, `.env.local` 포함). → 삭제. 시세 함수 121파일, `.env.local` 없음 확인 |
+| **5 관리자 판단이 이메일에 걸림** | 사용자가 로그인 이메일을 바꿔 관리자 아이디를 흉내 낼 수 있었음. → `ADMIN_USERNAMES` 폐기, `ADMIN_USER_IDS`(계정 고유 ID). ID 찾기 `npm run admin:user-id -- <아이디>` (`scripts/find-user-id.ts`). 테스트 먼저(`member.test.ts`: ID 형식만, 아이디로는 관리자 아님) |
+| **7 서버 메모리 캐시** | 서버마다 따로라 "모두가 나눠 쓴다"가 거짓이었음(OpenSky 크레딧 초과 위험). → `shared()`(Next `unstable_cache`, 모든 서버·배포 공용, 성공만 저장) + 기존 메모리 캐시(동시 요청 묶기·실패 대기). 지진·위성·비행기·분쟁(전쟁/최근 사건 따로) 적용 |
+| **4 가입 남용** | IP별 15분 5번(서버 메모리) + 전체 1시간 30건·승인 대기 200개(계정 목록 기준, 모든 서버 공통) → 429 `TOO_MANY_SIGNUPS`. 테스트 먼저(`rate-limit.test.ts` 7개) |
+| **검사** | 단위 359개(새: rate-limit 7, shared-cache 2, member 관리자 3), `tsc`·eslint 0 오류, e2e 58개, 빌드 통과 |
+| **남은 것 (사용자·담당자)** | SQL 3개 실행(회원 잠금 — 공개 전 필수), Supabase 자체 가입 끄기, `ADMIN_USER_IDS` 설정, 미리보기 배포. 학교 메일 인증·오류 문구 통일(가입 여부 노출)·로그인 횟수 제한은 미결 |
+
 ## 2026-11-26 분쟁 지역 레이어 (재미 요소 2단계 일부, UCDP)
 
 | 항목 | 내용 |

@@ -3,8 +3,8 @@ import "server-only";
 import type { User } from "@supabase/supabase-js";
 import { ApiError } from "../api/http";
 import type { createSupabaseAdminClient } from "../supabase/admin";
-import { memberInfoOf, memberStatusOf, parseAdminUsernames, roleOf, type AdminUserRow } from "./member";
-import { usernameFromEmail } from "./rules";
+import { loginLockOf, memberInfoOf, memberStatusOf, parseAdminIds, roleOf, type AdminUserRow } from "./member";
+import { loginEmail, usernameFromEmail } from "./rules";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 
@@ -24,7 +24,19 @@ export async function listAllUsers(admin: AdminClient): Promise<User[]> {
   }
 }
 
-export function toAdminRow(u: User, admins = parseAdminUsernames(process.env.ADMIN_USERNAMES)): AdminUserRow {
+/**
+ * 아이디로 로그인 계정 찾기 (로그인 잠금 기록용). profiles.username → 계정 ID → 로그인 이메일이 그 아이디와 같은지 확인.
+ * 없거나 맞지 않으면 null (그때는 잠금을 세지 않고 "아이디 또는 비밀번호가 맞지 않습니다"만).
+ */
+export async function findLoginAccount(admin: AdminClient, username: string): Promise<User | null> {
+  const { data, error } = await admin.from("profiles").select("user_id").eq("username", username).maybeSingle();
+  if (error || !data?.user_id) return null;
+  const found = await admin.auth.admin.getUserById(data.user_id as string);
+  const u = found.data.user;
+  return u && u.email?.toLowerCase() === loginEmail(username) ? u : null;
+}
+
+export function toAdminRow(u: User, admins = parseAdminIds(process.env.ADMIN_USER_IDS)): AdminUserRow {
   const username = usernameFromEmail(u.email);
   const info = memberInfoOf(u.app_metadata);
   return {
@@ -34,7 +46,8 @@ export function toAdminRow(u: User, admins = parseAdminUsernames(process.env.ADM
     student_id: info.studentId,
     school_email: info.schoolEmail,
     status: memberStatusOf(u),
-    role: roleOf(username, admins),
+    role: roleOf(u.id, admins),
+    locked: loginLockOf(u.app_metadata).locked,
     created_at: u.created_at,
   };
 }

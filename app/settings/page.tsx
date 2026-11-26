@@ -7,6 +7,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { useApp } from "@/components/providers/AppProvider";
 import { StateBox } from "@/components/shared/ui";
 import { DeleteAccount } from "@/components/brief/DeleteAccount";
+import { ChangePassword } from "@/components/brief/ChangePassword";
 import { LegalLinks } from "@/components/shared/LegalLinks";
 
 const TIMEZONES = ["Asia/Seoul", "Asia/Tokyo", "America/New_York", "Europe/London", "UTC"];
@@ -77,6 +78,13 @@ export default function SettingsPage() {
           </dl>
         )}
       </section>
+
+      {mode !== "demo" && signedIn && (
+        <section className="flex flex-col gap-2 rounded-2xl bg-white p-5 text-sm shadow-[var(--shadow-card)]">
+          <h2 className="font-bold">{t("비밀번호 변경", "Change password")}</h2>
+          <ChangePassword />
+        </section>
+      )}
 
       {mode !== "demo" && signedIn ? (
         // 로그아웃·회원 탈퇴는 각자 카드로 (넓은 화면에서는 좌우로 나란히)

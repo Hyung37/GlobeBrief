@@ -2,8 +2,37 @@ import "server-only";
 // 한국(KRX)·미국(Alpha Vantage) 일별 시세와 원/달러 환율을 한 모양(Quote)으로 돌려준다.
 // 실제 데이터만 쓴다 — 받지 못하면 error를 채우고, 가짜 값으로 메우지 않는다 (AGENTS.md 원칙 1).
 import { findLatest, history, listStocks, parseStock as parseKrxStock, INDEXES, KrxError } from "./krx.mjs";
-import { usLatest, usHistory, listUsSymbols, fxLatest, fxHistory, usageToday, AvError, KOREAN_NAMES } from "./us.mjs";
+import { usLatest, usHistory, listUsSymbols, fxLatest, fxHistory, usageToday, AvError, KOREAN_NAMES, fetchDaily, setDailyFetcher } from "./us.mjs";
 import type { QuoteDef, Quote, QuoteBar, UniverseItem } from "./types";
+import { shared } from "../layers/cache";
+
+// ── 미국 시세·환율: 여러 서버가 함께 쓰는 캐시 (Alpha Vantage 하루 25회 한도 보호) ──
+// Vercel은 서버를 여러 개 띄워 서버마다의 파일·메모리 캐시로는 같은 종목을 서버 수만큼 받게 된다.
+// 그날 기대한 거래일까지 다 들어온 시세만 공유 캐시에 넣는다(종목·거래일별). 아직 덜 들어왔으면(휴장일·마감 직후)
+// 공유하지 않고 이 서버의 기존 규칙(3시간 뒤 다시, 두 번이면 휴장으로 봄)을 따른다.
+type DailyRow = { date: string };
+const incomplete = new Map<string, DailyRow[]>();
+const INCOMPLETE = "AV_DAILY_INCOMPLETE";
+setDailyFetcher(async (key: string, sym: string, expected: string) => {
+  const load = shared(`quotes:av-daily:v1:${sym}:${expected}`, 3 * 86400, async () => {
+    const rows = (await fetchDaily(key, sym)) as DailyRow[];
+    if ((rows.at(-1)?.date ?? "") < expected) {
+      incomplete.set(sym, rows);
+      throw new Error(INCOMPLETE); // 던진 결과는 공유 캐시에 저장되지 않는다
+    }
+    return rows;
+  });
+  try {
+    return await load();
+  } catch (e) {
+    const rows = incomplete.get(sym);
+    if (e instanceof Error && e.message === INCOMPLETE && rows) {
+      incomplete.delete(sym);
+      return rows;
+    }
+    throw e;
+  }
+});
 
 const krxKey = () => process.env.KRX_API_KEY?.trim() ?? "";
 /** QUOTES_OFFLINE=1: 외부 시세 API를 부르지 않는다 (E2E·오프라인 시연. TRD §14.2 "E2E는 외부 호출 없음") */
@@ -86,10 +115,11 @@ export async function getQuote(def: QuoteDef, days = 20): Promise<Quote> {
 }
 
 /** 대표 지수·환율. KRX는 한 번에 1~2초씩 걸려 차례로 받는다 (호출 한도·서버 부하). */
-export async function getOverview(): Promise<{ items: Quote[]; avUsage: { count: number; limit: number } }> {
+/** 호출 수는 서버마다 따로 세므로 여러 서버로 도는 Vercel에서는 보여 주지 않는다 (틀린 숫자를 보여 주지 않게) */
+export async function getOverview(): Promise<{ items: Quote[]; avUsage: { count: number; limit: number } | null }> {
   const items: Quote[] = [];
   for (const b of BENCHMARKS) items.push(await getQuote(b));
-  return { items, avUsage: usageToday() };
+  return { items, avUsage: process.env.VERCEL ? null : usageToday() };
 }
 
 /** 종목 검색 목록: 한국 전 종목(가장 최근 거래일) + 미국 상장 종목(나스닥 공개 목록) */

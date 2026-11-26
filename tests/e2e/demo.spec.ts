@@ -106,7 +106,7 @@ test.describe("API contract", () => {
     expect((await r.json()).error.code).toBe("DEMO_MODE");
     const me = await (await request.get("/api/auth/me")).json();
     expect(me.data.user).toBeNull();
-    for (const path of ["/api/auth/signup", "/api/auth/login"]) {
+    for (const path of ["/api/auth/signup", "/api/auth/login", "/api/auth/change-password"]) {
       const res = await request.post(path, { data: { username: "hong_gd", password: "pass1234", birthDate: "2000-01-01", gender: "unknown" } });
       expect(res.status(), path).toBe(409);
       expect((await res.json()).error.code).toBe("DEMO_MODE");

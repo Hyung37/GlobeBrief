@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { canAdminResetPassword, LOGIN_MAX_FAILURES, loginLockOf, parseAdminAction, withLoginFailure, withLoginReset } from "@/lib/auth/member";
+import { validateChangePassword } from "@/lib/auth/rules";
+
+describe(`로그인 잠금: ${LOGIN_MAX_FAILURES}번 틀리면 잠기고, 관리자가 비밀번호를 재설정해야 풀린다`, () => {
+  it("기록이 없으면 0번·안 잠김", () => {
+    expect(loginLockOf({})).toEqual({ failures: 0, locked: false });
+    expect(loginLockOf(null)).toEqual({ failures: 0, locked: false });
+  });
+  it("틀릴 때마다 1씩 늘고, 3번째에 잠긴다. 다른 app_metadata(승인·가입 정보)는 그대로", () => {
+    const base = { member_status: "approved", member: { student_id: "1" } };
+    const once = withLoginFailure(base, "2026-11-26T00:00:00Z");
+    expect(once).toMatchObject({ member_status: "approved", member: { student_id: "1" }, login_failures: 1 });
+    expect(loginLockOf(once)).toEqual({ failures: 1, locked: false });
+    const third = withLoginFailure(withLoginFailure(once, "t"), "2026-11-26T00:05:00Z");
+    expect(loginLockOf(third)).toEqual({ failures: 3, locked: true });
+    expect(third.locked_at).toBe("2026-11-26T00:05:00Z");
+  });
+  it("성공·재설정하면 기록을 지운다 (다른 값은 그대로)", () => {
+    const locked = { member_status: "approved", login_failures: 3, locked_at: "t" };
+    const cleared = withLoginReset(locked);
+    expect(cleared).toEqual({ member_status: "approved" });
+    expect(loginLockOf(cleared).locked).toBe(false);
+  });
+  it("숫자가 아닌 값은 0으로 본다 (사용자는 app_metadata를 못 고친다)", () => {
+    expect(loginLockOf({ login_failures: "x" })).toEqual({ failures: 0, locked: false });
+  });
+});
+
+describe("관리자 비밀번호 재설정", () => {
+  const id = "0b9f3c2e-1d4a-4c8e-9f6b-2a7d5e1c3b40";
+  it("요청 형식: reset_password + 새 비밀번호", () => {
+    expect(parseAdminAction(id, { action: "reset_password", password: "temp1234" })).toEqual({ ok: true, id, action: "reset_password", password: "temp1234" });
+    expect(parseAdminAction(id, { action: "reset_password" }).ok).toBe(false);
+    expect(parseAdminAction(id, { action: "reset_password", password: 1234 }).ok).toBe(false);
+  });
+  it("자기 계정은 설정 화면에서 바꾼다", () => {
+    expect(canAdminResetPassword("me", "me")).toMatchObject({ ok: false });
+    expect(canAdminResetPassword("me", "u1")).toEqual({ ok: true });
+  });
+});
+
+describe("설정에서 비밀번호 변경 요청", () => {
+  it("현재 비밀번호 + 새 비밀번호(규칙 확인, 현재와 달라야)", () => {
+    expect(validateChangePassword({ currentPassword: "old1234a", newPassword: "new1234b" }, "tester1")).toEqual({
+      ok: true,
+      value: { currentPassword: "old1234a", newPassword: "new1234b" },
+    });
+    expect(validateChangePassword({ currentPassword: "", newPassword: "new1234b" }, "tester1")).toMatchObject({ ok: false, field: "currentPassword" });
+    expect(validateChangePassword({ currentPassword: "old1234a", newPassword: "short1" }, "tester1")).toMatchObject({ ok: false, field: "newPassword" });
+    expect(validateChangePassword({ currentPassword: "old1234a", newPassword: "tester1abc9" }, "tester1")).toMatchObject({ ok: false, field: "newPassword" });
+    expect(validateChangePassword({ currentPassword: "same1234", newPassword: "same1234" }, "tester1")).toMatchObject({ ok: false, field: "newPassword" });
+  });
+});

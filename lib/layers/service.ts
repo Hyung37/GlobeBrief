@@ -2,7 +2,7 @@ import "server-only";
 // 지구본 레이어 자료를 서버에서 받아 메모리에 캐시한다. 모든 사용자가 같은 결과를 나눠 써서
 // 사용자가 늘어도 외부 호출 수가 늘지 않는다. 실패하면 오류를 그대로 알린다(가짜 값 없음).
 import { ApiError } from "../api/http";
-import { cached } from "./cache";
+import { cached, shared } from "./cache";
 import { DAMAGE_MMI, damageRadiusKm, normalizeUsgs, shakemapContourUrl, type DamageZone, type Quake, type QuakeWithZone } from "./earthquakes";
 import { parseTle, satelliteLabel, type TleRecord } from "./satellites";
 
@@ -50,7 +50,7 @@ async function damageZone(q: Quake): Promise<DamageZone | null> {
   return zone;
 }
 
-const loadEarthquakes = cached<EarthquakesResponse>(10 * 60_000, 2 * 60_000, async () => {
+const loadEarthquakes = cached<EarthquakesResponse>(10 * 60_000, 2 * 60_000, shared("layers:earthquakes:v1", 10 * 60, async () => {
   let body: unknown;
   try {
     body = JSON.parse(await fetchText(EARTHQUAKE_FEED.url));
@@ -82,7 +82,7 @@ const loadEarthquakes = cached<EarthquakesResponse>(10 * 60_000, 2 * 60_000, asy
     generatedAt: parsed.generatedAt,
     zoneErrors,
   };
-});
+}));
 
 export async function getEarthquakes(): Promise<EarthquakesResponse> {
   if (offline()) throw offlineError();
@@ -109,7 +109,7 @@ export interface SatellitesResponse {
   errors: { group: string; message: string }[];
 }
 
-const loadSatellites = cached<SatellitesResponse>(2 * 3600_000, 5 * 60_000, async () => {
+const loadSatellites = cached<SatellitesResponse>(2 * 3600_000, 5 * 60_000, shared("layers:satellites:v1", 2 * 3600, async () => {
   const results = await Promise.allSettled(
     SATELLITE_QUERIES.map(async (q) => parseTle(await fetchText(`https://celestrak.org/NORAD/elements/gp.php?${q.query}&FORMAT=TLE`))),
   );
@@ -130,7 +130,7 @@ const loadSatellites = cached<SatellitesResponse>(2 * 3600_000, 5 * 60_000, asyn
   if (!items.length)
     throw new ApiError(502, "UPSTREAM_ERROR", `CelesTrak 위성 궤도 자료를 받지 못했습니다 (${errors.map((e) => e.message).join(", ") || "자료 없음"})`, true);
   return { items, source: "CelesTrak", fetchedAt: new Date().toISOString(), errors };
-});
+}));
 
 export async function getSatellites(): Promise<SatellitesResponse> {
   if (offline()) throw offlineError();

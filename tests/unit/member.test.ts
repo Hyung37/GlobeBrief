@@ -8,7 +8,7 @@ import {
   memberInfoOf,
   memberStatusOf,
   parseAdminAction,
-  parseAdminUsernames,
+  parseAdminIds,
   parseRole,
   parseStatus,
   roleOf,
@@ -51,15 +51,20 @@ describe("memberStatusOf (승인 상태는 로그인 계정의 app_metadata — 
   });
 });
 
-describe("관리자 = 환경 변수 ADMIN_USERNAMES에 적힌 아이디 (서버 전용, SQL 불필요)", () => {
-  it("쉼표로 여러 개, 공백·대소문자 정리, 빈 값 무시", () => {
-    expect(parseAdminUsernames(" Tester1, admin_2 ,, ")).toEqual(["tester1", "admin_2"]);
-    expect(parseAdminUsernames(undefined)).toEqual([]);
+describe("관리자 = 환경 변수 ADMIN_USER_IDS에 적힌 계정 고유 ID (서버 전용, SQL 불필요)", () => {
+  const A = "0b9f3c2e-1d4a-4c8e-9f6b-2a7d5e1c3b40";
+  const B = "7e2d1a9c-5b3f-4e6d-8c1a-9f0b2c4d6e81";
+  it("쉼표로 여러 개, 공백·대소문자 정리, ID 형식이 아닌 값(아이디 등)은 무시", () => {
+    expect(parseAdminIds(` ${A.toUpperCase()}, ${B} ,, tester1 `)).toEqual([A, B]);
+    expect(parseAdminIds(undefined)).toEqual([]);
   });
-  it("목록에 있는 아이디만 관리자", () => {
-    expect(roleOf("tester1", ["tester1"])).toBe("admin");
-    expect(roleOf("tester2", ["tester1"])).toBe("member");
-    expect(roleOf(null, ["tester1"])).toBe("member");
+  it("목록에 있는 계정 ID만 관리자", () => {
+    expect(roleOf(A, [A])).toBe("admin");
+    expect(roleOf(B, [A])).toBe("member");
+    expect(roleOf(null, [A])).toBe("member");
+  });
+  it("로그인 이메일(아이디)로는 관리자가 되지 않는다 — 사용자가 자기 이메일을 바꿔도 관리자가 될 수 없게", () => {
+    expect(roleOf("tester1", parseAdminIds("tester1"))).toBe("member");
   });
 });
 

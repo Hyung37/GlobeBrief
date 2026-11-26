@@ -3,7 +3,7 @@ import "server-only";
 // 토큰(UCDP_ACCESS_TOKEN)은 서버에만 둔다. 토큰이 없거나 실패하면 그대로 알린다(가짜 값 없음).
 // 자료: UCDP/PRIO Armed Conflict Dataset(연간) + UCDP GED 후보판(월간). 라이선스 CC BY 4.0 — 화면·출처 화면에 출처를 적는다.
 import { ApiError } from "../api/http";
-import { cached } from "./cache";
+import { cached, shared } from "./cache";
 import {
   acdYearOf,
   clusterEvents,
@@ -80,38 +80,48 @@ async function allRows(resource: string, version: string, params: Record<string,
   return rows;
 }
 
-const loadConflicts = cached<ConflictsResponse>(12 * 3600_000, 10 * 60_000, async () => {
+/** 연간 분쟁 자료의 전쟁 목록 — 모든 서버가 함께 쓰는 캐시(12시간) */
+const loadWars = shared(`layers:conflicts:wars:v1:${acdVersion()}`, 12 * 3600, async () => {
   const version = acdVersion();
   const year = acdYearOf(version);
-  let wars: WarConflict[];
-  let unmapped: number[];
   try {
-    ({ wars, unmapped } = parseAcdWars({ Result: await allRows("ucdpprioconflict", version, { Year: String(year) }) }, year));
+    const { wars, unmapped } = parseAcdWars({ Result: await allRows("ucdpprioconflict", version, { Year: String(year) }) }, year);
+    return { version, year, wars, unmapped };
   } catch (e) {
     if (e instanceof ApiError) throw e;
     throw new ApiError(502, "UPSTREAM_ERROR", `UCDP 분쟁 자료를 받지 못했습니다 (${e instanceof Error ? e.message : e})`, true);
   }
+});
 
-  // 최근 전투 지점: 실패해도 전쟁 나라 칠하기는 보여 주고, 실패를 알린다
+/** 최근 전투 사건 — 따로 캐시해서, 이것만 실패해도 전쟁 나라 칠하기는 캐시된 값으로 보여 준다 (실패는 저장되지 않음) */
+const loadEvents = shared(`layers:conflicts:events:v1:${acdVersion()}:${candidateVersions().join(",")}`, 12 * 3600, async () => {
+  const { wars } = await loadWars();
   const today = new Date();
   const from = eventsFrom(today);
-  const versions = candidateVersions();
   const warIds = new Set(wars.map((w) => w.id));
   let events: ConflictEvent[] = [];
-  let eventsError: string | null = null;
-  if (warIds.size) {
-    try {
-      for (const v of versions) {
-        const rows = await allRows("gedevents", v, { TypeOfViolence: "1", StartDate: from });
-        events.push(...parseGedEvents({ Result: rows }, warIds, today));
-      }
-      // 분기판과 월간판이 겹치면 같은 사건이 두 번 올 수 있다
-      const seen = new Set<number>();
-      events = events.filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)));
-    } catch (e) {
-      events = [];
-      eventsError = e instanceof Error ? e.message : String(e);
+  if (warIds.size)
+    for (const v of candidateVersions()) {
+      const rows = await allRows("gedevents", v, { TypeOfViolence: "1", StartDate: from });
+      events.push(...parseGedEvents({ Result: rows }, warIds, today));
     }
+  // 분기판과 월간판이 겹치면 같은 사건이 두 번 올 수 있다
+  const seen = new Set<number>();
+  events = events.filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)));
+  return { from, events };
+});
+
+// 서버 메모리는 짧게(10분): 자료는 공유 캐시에 있고, 최근 사건 실패가 한 서버에 오래 남지 않게
+const loadConflicts = cached<ConflictsResponse>(10 * 60_000, 10 * 60_000, async () => {
+  const { version, year, wars, unmapped } = await loadWars();
+  const versions = candidateVersions();
+  let events: ConflictEvent[] = [];
+  let from = eventsFrom(new Date());
+  let eventsError: string | null = null;
+  try {
+    ({ events, from } = await loadEvents());
+  } catch (e) {
+    eventsError = e instanceof Error ? e.message : String(e);
   }
   const to = events.reduce<string | null>((m, e) => (m === null || e.date > m ? e.date : m), null);
   return {
@@ -122,7 +132,7 @@ const loadConflicts = cached<ConflictsResponse>(12 * 3600_000, 10 * 60_000, asyn
     points: clusterEvents(events),
     events: { versions, from, to, count: events.length, error: eventsError },
     unmapped,
-    fetchedAt: today.toISOString(),
+    fetchedAt: new Date().toISOString(),
   };
 });
 

@@ -57,7 +57,7 @@ function useWide() {
 
 export function useOverview() {
   const { errorText } = useApp();
-  const { state } = useApi<{ items: Quote[]; avUsage: { count: number; limit: number } }>("/api/quotes/overview");
+  const { state } = useApi<{ items: Quote[]; avUsage: { count: number; limit: number } | null }>("/api/quotes/overview");
   const data = state.status === "ok" ? state.data.data : null;
   const quotes = useMemo(() => (data ? new Map(data.items.map((q) => [q.id, q])) : null), [data]);
   // error는 표시 언어 문장 (한국어는 서버 문장 그대로)

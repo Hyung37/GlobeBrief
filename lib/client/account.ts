@@ -67,6 +67,11 @@ export async function deleteAccount(password: string) {
   apply({ user: null, watchlist: null });
 }
 
+/** 비밀번호 변경: 현재 비밀번호를 다시 확인한 뒤 새 비밀번호로 (로그인 상태는 그대로) */
+export async function changePassword(currentPassword: string, newPassword: string) {
+  await apiFetch("/api/auth/change-password", { method: "POST", body: JSON.stringify({ currentPassword, newPassword }) });
+}
+
 /** 관심 등록/해제 (로그인 필요). 화면은 먼저 바꾸고, 서버가 거절하면 되돌린다 */
 export async function setInterest(kind: WatchKind, target: string, on: boolean) {
   if (!state.user) throw new ApiClientError(401, "UNAUTHENTICATED", "로그인이 필요합니다.", false);

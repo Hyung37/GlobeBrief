@@ -5,7 +5,7 @@ import { getServerConfig } from "../config";
 import { createSupabaseServerClient } from "../supabase/server";
 import { ageOn, usernameFromEmail, type Gender, type PublicUser } from "./rules";
 import { parsePlan, subscriberAccess, type Plan } from "./plan";
-import { adminAccess, memberAccess, memberInfoOf, memberStatusOf, parseAdminUsernames, roleOf, type MemberStatus, type Role } from "./member";
+import { adminAccess, memberAccess, memberInfoOf, memberStatusOf, parseAdminIds, roleOf, type MemberStatus, type Role } from "./member";
 
 export function requireLiveMode() {
   if (getServerConfig().mode === "demo")
@@ -46,7 +46,7 @@ export interface SessionAccount {
 
 /**
  * 이 클라이언트의 세션 계정 (방금 로그인한 클라이언트를 그대로 넘길 수 있다). Supabase Auth 확인(getUser) 한 번뿐, DB 조회 없음.
- * 승인 상태: Auth app_metadata(사용자가 못 고침, lib/auth/member.ts). 관리자: 서버 환경 변수 ADMIN_USERNAMES
+ * 승인 상태: Auth app_metadata(사용자가 못 고침, lib/auth/member.ts). 관리자: 서버 환경 변수 ADMIN_USER_IDS(계정 고유 ID)
  */
 export async function accountOf(sb: ServerClient): Promise<SessionAccount | null> {
   const { data, error } = await sb.auth.getUser();
@@ -58,7 +58,7 @@ export async function accountOf(sb: ServerClient): Promise<SessionAccount | null
     username,
     fullName: memberInfoOf(data.user.app_metadata).fullName,
     status: memberStatusOf(data.user),
-    role: roleOf(username, parseAdminUsernames(process.env.ADMIN_USERNAMES)),
+    role: roleOf(data.user.id, parseAdminIds(process.env.ADMIN_USER_IDS)),
   };
 }
 

@@ -14,7 +14,8 @@
     "markets:refresh": "tsx scripts/refresh-markets.ts",
     "evaluate": "tsx scripts/evaluate.ts",
     "build:countries": "tsx scripts/build-countries.ts",
-    "build:seed": "tsx scripts/build-seed.ts"
+    "build:seed": "tsx scripts/build-seed.ts",
+    "admin:user-id": "tsx --env-file=.env.local scripts/find-user-id.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
