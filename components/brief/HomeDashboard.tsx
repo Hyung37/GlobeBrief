@@ -20,9 +20,11 @@ import { CategoryChips, IssueTicker, NewsListState, useNews } from "./news";
 import { useAutoRotate } from "./useAutoRotate";
 import { useGlobeShortcuts } from "./useGlobeShortcuts";
 import { ShortcutHelp, ShortcutHelpButton } from "./ShortcutHelp";
-import { LayersIcon, TagIcon, ToolbarDivider } from "./globeToolbar";
+import { LayerCountBadge, LayersIcon, TagIcon, ToolbarDivider } from "./globeToolbar";
+import { useFadingHint } from "./useFadingHint";
 import { useGlobeLayers, type LayerId } from "./useGlobeLayers";
-import { LayerPanel, LayerPickCard, LayerStatus } from "./GlobeLayers";
+import { LAYER_INFO_STACK, LayerPanel, LayerStatus } from "./GlobeLayers";
+import { LayerPickCard } from "./PickCards";
 import type { GlobeConflicts, LayerPick } from "./BriefGlobe";
 import type { Category } from "@/lib/contracts/domain";
 
@@ -100,10 +102,16 @@ export function HomeDashboard() {
   const [command, setCommand] = useState<GlobeCommand | null>(null);
   const issue = useCallback((c: Omit<GlobeCommand, "seq">) => setCommand((p) => ({ ...c, seq: (p?.seq ?? 0) + 1 })), []);
 
+  // 회전 (메인과 둘러보기가 같이 씀): 메인에 들어오면 돌고(동작 줄이기 설정이면 멈춤), ⏸/▶ 버튼으로 조작.
+  // 지구본을 마우스 왼쪽 버튼으로 누르거나 나라를 고르면 멈추고, 저절로 다시 돌지 않는다.
+  // 둘러보기에 들어갈 때는 '자동 회전' 설정을 따른다
+  const { rotating, play, pause, stop } = useAutoRotate(true, { initial: true });
   // 선택이 바뀔 때마다 그 나라 크기에 맞춰 줌
   const [focused, setFocused] = useState<string | null>(null);
   if (valid !== focused) {
     setFocused(valid);
+    // 나라를 고르면 회전을 멈춘다 (돌면 고른 나라가 화면 밖으로 간다)
+    if (valid) pause();
     setCommand((p) => ({ kind: valid ? "focus" : "reset", code: valid ?? undefined, seq: (p?.seq ?? 0) + 1 }));
   }
 
@@ -135,11 +143,13 @@ export function HomeDashboard() {
   // ── 둘러보기: 지구본만 브라우저 창 가득(우주 배경). 같은 지구본을 그대로 키우므로 보던 위치·선택이 유지된다.
   const [explore, setExplore] = useState(false);
   const [autoRotateOn, setAutoRotateOn] = useState(true);
-  // 둘러보기: 자동 회전이 켜져 있으면 들어가자마자 천천히 돈다. 지구본을 마우스 왼쪽 버튼으로 누를 때만 멈추고, 저절로 다시 돌지 않는다
-  const { rotating, play, pause, stop } = useAutoRotate(explore);
+  // 위쪽 안내 문구: 들어가고 5초 뒤 흐려지고, 마우스를 위쪽에 올리면 다시 보인다
+  const hint = useFadingHint(explore);
   const enterExplore = () => {
     setExplore(true);
+    hint.poke();
     if (autoRotateOn) play(); // 들어가자마자 회전
+    else pause();
   };
   // 재미 레이어(위성·지진·비행기)는 둘러보기에서만 보이고, 둘러보기 중일 때만 자료를 받는다.
   // 비행기: live는 회원 전용(+ 구독자 전용 스위치, lib/auth/plan.ts). 서버가 세션으로 다시 확인한다
@@ -156,26 +166,57 @@ export function HomeDashboard() {
   const conflictLayer = useMemo<GlobeConflicts | undefined>(
     () =>
       explore && conflictsData
-        ? { year: conflictsData.year, countries: new Map(conflictsData.countries.map((c) => [c.code, c])), points: conflictsData.points }
+        ? {
+            year: conflictsData.year,
+            countries: new Map(conflictsData.countries.map((c) => [c.code, c])),
+            points: conflictsData.points,
+            recent: conflictsData.events.byCountry,
+          }
         : undefined,
     [explore, conflictsData],
   );
   const [layerPanel, setLayerPanel] = useState(false);
+  // 메인 화면에서 지구본이 스크롤로 화면 밖에 나가면 그리기를 쉰다 (회전 상태·버튼은 그대로)
+  const globeCard = useRef<HTMLDivElement>(null);
+  const [onScreen, setOnScreen] = useState(true);
+  useEffect(() => {
+    const el = globeCard.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  // 레이어 버튼 배지: 이 화면에서 쓸 수 있는 레이어 중 켜진 수
+  const layersOn = (flightsAllowed ? (["satellites", "earthquakes", "flights", "conflicts"] as const) : (["satellites", "earthquakes", "conflicts"] as const)).filter(
+    (id) => layers.on[id],
+  ).length;
   const [pick, setPick] = useState<LayerPick | null>(null);
   const [help, setHelp] = useState(false); // 단축키 안내 (/ 키)
   const closeHelp = useCallback(() => setHelp(false), []);
   const toggleLayer = (id: LayerId, value: boolean) => {
     layers.toggle(id, value);
-    const pickLayer: Record<LayerPick["kind"], LayerId> = { quake: "earthquakes", satellite: "satellites", flight: "flights", conflict: "conflicts" };
+    const pickLayer: Record<LayerPick["kind"], LayerId> = { quake: "earthquakes", satellite: "satellites", flight: "flights", conflict: "conflicts", conflictCountry: "conflicts" };
     if (!value && pick && pickLayer[pick.kind] === id) setPick(null);
   };
+  // 지구본에서 나라를 누름: 선택(확대)은 그대로. 둘러보기에서 분쟁 레이어에 있는 나라면 분쟁 카드를 오른쪽 아래에 고정한다
+  // (휴대폰은 마우스를 올릴 수 없어 말풍선을 못 보므로). 선택이 풀리거나 분쟁 없는 나라면 그 카드를 닫는다
+  const onGlobeCountry = useCallback(
+    (code: string) => {
+      const next = nextSelection(valid, code);
+      toggleCountry(code);
+      if (!conflictLayer) return;
+      const v = next ? conflictLayer.countries.get(next) : undefined;
+      const recent = conflictLayer.recent ? (conflictLayer.recent[code] ?? { count: 0, deaths: 0 }) : null;
+      setPick((p) => (v && next ? { kind: "conflictCountry", code: next, violence: v, year: conflictLayer.year, recent } : p?.kind === "conflictCountry" ? null : p));
+    },
+    [valid, toggleCountry, conflictLayer],
+  );
   const exitExplore = useCallback(() => {
-    setExplore(false);
-    stop();
+    setExplore(false); // 회전은 그대로 (메인에서도 돈다)
     setLayerPanel(false);
     setPick(null);
     setHelp(false);
-  }, [stop]);
+  }, []);
   const toggleAutoRotate = () => {
     const on = !autoRotateOn;
     setAutoRotateOn(on);
@@ -253,6 +294,8 @@ export function HomeDashboard() {
       {/* ── 가운데: 지구본 카드 (둘러보기 중에는 브라우저 창 전체) ── */}
       <section aria-label={t("지구본", "Globe")} data-auto-rotate={rotating ? "on" : "off"} className="xl:order-2">
         <div
+          ref={globeCard}
+          onPointerMove={explore ? hint.onPointerMove : undefined}
           className={
             explore
               ? "fixed inset-0 z-[60] overflow-hidden bg-space"
@@ -278,7 +321,8 @@ export function HomeDashboard() {
                   labels={labels}
                   command={command}
                   autoRotate={rotating}
-                  onSelect={toggleCountry}
+                  paused={!onScreen && !explore}
+                  onSelect={onGlobeCountry}
                   onLabelClick={onLabelClick}
                   onFailure={onFailure}
                   quakes={explore ? layers.quakes.data?.items : undefined}
@@ -317,25 +361,29 @@ export function HomeDashboard() {
               {explore && (
                 // 재미 레이어(위성·지진·비행기) 켜기/끄기와 둘러보기 설정 — 둘러보기 전용
                 <button
-                  className={`${ctl} ${layerPanel ? "bg-white/15" : ""}`}
-                  aria-label={t("지구본 레이어", "Globe layers")}
+                  className={`${ctl} relative ${layerPanel ? "bg-white/15" : ""}`}
+                  // 켜진 수는 이름에 함께 (배지는 화면 읽기 프로그램에 안 읽힘)
+                  aria-label={layersOn ? t(`지구본 레이어 (${layersOn}개 켜짐)`, `Globe layers (${layersOn} on)`) : t("지구본 레이어", "Globe layers")}
                   aria-expanded={layerPanel}
-                  title={t("레이어: 위성·지진·비행기", "Layers: satellites, earthquakes, flights")}
+                  title={t(`레이어 (${layersOn}개 켜짐)`, `Layers (${layersOn} on)`)}
                   onClick={() => setLayerPanel((v) => !v)}
                 >
                   <LayersIcon />
+                  <LayerCountBadge count={layersOn} />
                 </button>
               )}
               <ToolbarDivider />
-              {explore ? (
-                <>
-                {/* 회전 버튼: 지금 회전 상태를 그대로 보여준다(조작으로 멈추면 ▶로 바뀜) */}
-                <button
+              {/* 회전 버튼 (메인·둘러보기): 지금 회전 상태를 그대로 보여준다(조작으로 멈추면 ▶로 바뀜). 스페이스바는 둘러보기에서만 */}
+              <button
                   className={ctl}
                   aria-pressed={rotating}
                   aria-label={t("지구본 회전", "Rotate globe")}
-                  aria-keyshortcuts="Space"
-                  title={rotating ? t("회전 멈추기 (스페이스바)", "Stop rotating (Space)") : t("지금 회전하기 (스페이스바)", "Rotate now (Space)")}
+                  aria-keyshortcuts={explore ? "Space" : undefined}
+                  title={
+                    rotating
+                      ? t(explore ? "회전 멈추기 (스페이스바)" : "회전 멈추기", explore ? "Stop rotating (Space)" : "Stop rotating")
+                      : t(explore ? "지금 회전하기 (스페이스바)" : "회전하기", explore ? "Rotate now (Space)" : "Rotate")
+                  }
                   onClick={() => (rotating ? pause() : play())}
                 >
                   {rotating ? (
@@ -348,9 +396,8 @@ export function HomeDashboard() {
                       <path d="M8 5.5v13a1 1 0 0 0 1.53.85l10.2-6.5a1 1 0 0 0 0-1.7L9.53 4.65A1 1 0 0 0 8 5.5Z" />
                     </svg>
                   )}
-                </button>
-                </>
-              ) : (
+              </button>
+              {!explore && (
                 <button ref={enterBtn} className={ctl} aria-label={t("전체 화면으로 둘러보기", "Explore in full screen")} title={t("전체 화면으로 둘러보기", "Explore in full screen")} onClick={enterExplore}>
                   <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
@@ -391,13 +438,15 @@ export function HomeDashboard() {
             )}
             {explore && <ShortcutHelp open={help} onClose={closeHelp} flights={flightsAllowed} conflicts />}
             {explore && (
-              <div className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col items-start gap-2">
+              // 좁은 화면: 레이어 패널(아래쪽 시트)이 열려 있는 동안은 정보 칸을 숨긴다 (겹침)
+              <div className={`${LAYER_INFO_STACK} ${layerPanel ? "max-sm:hidden" : ""}`}>
                 {pick && <LayerPickCard pick={pick} onClose={() => setPick(null)} />}
                 <LayerStatus on={layers.on} quakes={layers.quakes} satellites={layers.satellites} flights={layers.flights} flightsAllowed={flightsAllowed} conflicts={layers.conflicts} />
               </div>
             )}
             {!valid && (
-              <p className={`pointer-events-none absolute left-1/2 ${explore ? "top-[4.5rem] sm:top-4" : "top-4"} -translate-x-1/2 rounded-full bg-space/65 px-4 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15 backdrop-blur-md`}>
+              <p
+                className={`pointer-events-none absolute left-1/2 ${explore ? `top-[4.5rem] transition-opacity duration-500 sm:top-4 ${hint.shown ? "opacity-100" : "opacity-0"}` : "top-4"} -translate-x-1/2 rounded-full bg-space/65 px-4 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15 backdrop-blur-md`}>
                 {explore ? (
                   <>
                     {t("드래그로 둘러보고, 나라를 누르면 확대됩니다", "Drag to look around. Tap a country to zoom in.")}

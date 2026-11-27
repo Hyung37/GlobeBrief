@@ -86,78 +86,24 @@ function DemoBadge() {
   );
 }
 
-/** 알림 종: 누르면 '알림 보기'와 '모두 읽음' (알림 화면에 가지 않고도 읽음 처리) */
-function BellMenu() {
-  const { unread, personal, refreshUnread, t, errorText } = useApp();
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const first = useRef<HTMLAnchorElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    first.current?.focus();
-    const onDown = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        button.current?.focus();
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  const readAll = async () => {
-    setBusy(true);
-    try {
-      await personal.markAllRead();
-      refreshUnread();
-      toast(t("알림을 모두 읽음으로 표시했습니다", "Marked all notifications as read"));
-      setOpen(false);
-      button.current?.focus();
-    } catch (err) {
-      toast(errorText(err, "읽음 처리하지 못했습니다", "Couldn't mark notifications as read."));
-    }
-    setBusy(false);
-  };
-
-  const item = "flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-ink-2 hover:bg-soft focus:bg-soft focus:outline-none disabled:opacity-40";
+/** 알림 종: 누르면 바로 알림 화면으로 (모두 읽음은 알림 화면에 있음). 안 읽은 수는 배지로 */
+function BellLink() {
+  const { unread, t } = useApp();
+  const pathname = usePathname();
   return (
-    <div ref={box} className="relative">
-      <button
-        ref={button}
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={unread ? t(`알림 (안 읽음 ${unread}개)`, `Notifications (${unread} unread)`) : t("알림", "Notifications")}
-        className="relative grid h-10 w-10 place-items-center rounded-full text-ink-2 hover:bg-soft"
-      >
-        <Icon d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16ZM10 20a2 2 0 0 0 4 0" />
-        {unread > 0 && (
-          <span aria-hidden className="absolute right-1 top-1 grid min-w-[18px] place-items-center rounded-full bg-bad px-1 text-[10px] font-bold leading-[18px] text-white">
-            {unread > 99 ? "99+" : unread}
-          </span>
-        )}
-      </button>
-      {open && (
-        <div role="menu" aria-label={t("알림", "Notifications")} className="absolute right-0 top-12 z-50 w-56 rounded-2xl border border-line bg-white p-1.5 shadow-panel">
-          <p className="px-3 py-1.5 text-xs text-muted">{unread ? t(`읽지 않은 알림 ${unread}개`, `${unread} unread`) : t("새 알림이 없습니다", "No new notifications")}</p>
-          <Link ref={first} role="menuitem" href="/notifications" onClick={() => setOpen(false)} className={item}>
-            {t("알림 보기", "View notifications")}
-          </Link>
-          <button type="button" role="menuitem" disabled={busy || unread === 0} onClick={readAll} className={item}>
-            {busy ? t("처리 중…", "Working…") : t("모두 읽음", "Mark all read")}
-          </button>
-        </div>
+    <Link
+      href="/notifications"
+      aria-current={pathname === "/notifications" ? "page" : undefined}
+      aria-label={unread ? t(`알림 (안 읽음 ${unread}개)`, `Notifications (${unread} unread)`) : t("알림", "Notifications")}
+      className="relative grid h-10 w-10 place-items-center rounded-full text-ink-2 hover:bg-soft"
+    >
+      <Icon d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16ZM10 20a2 2 0 0 0 4 0" />
+      {unread > 0 && (
+        <span aria-hidden className="absolute right-1 top-1 grid min-w-[18px] place-items-center rounded-full bg-bad px-1 text-[10px] font-bold leading-[18px] text-white">
+          {unread > 99 ? "99+" : unread}
+        </span>
       )}
-    </div>
+    </Link>
   );
 }
 
@@ -406,7 +352,7 @@ export function TopBar() {
           <div className="ml-auto flex items-center gap-1">
             {!guest && (
             <>
-            <BellMenu />
+            <BellLink />
             </>
             )}
             {/* 언어 바꾸기는 비회원(둘러보기)에게도 보인다 — 화면 문장만 바꾸고 회원 자료는 열지 않음 */}

@@ -7,11 +7,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "@/components/providers/AppProvider";
 import type { GlobeCommand, LayerPick } from "./BriefGlobe";
 import { LoginForm } from "./AuthForms";
-import { LayerPanel, LayerPickCard, LayerStatus } from "./GlobeLayers";
+import { LAYER_INFO_STACK, LayerPanel, LayerStatus } from "./GlobeLayers";
+import { LayerPickCard } from "./PickCards";
+import { useFadingHint } from "./useFadingHint";
 import { useAutoRotate } from "./useAutoRotate";
 import { useGlobeShortcuts } from "./useGlobeShortcuts";
 import { ShortcutHelp, ShortcutHelpButton } from "./ShortcutHelp";
-import { LayersIcon, ToolbarDivider } from "./globeToolbar";
+import { LayerCountBadge, LayersIcon, ToolbarDivider } from "./globeToolbar";
 import { useGlobeLayers, type LayerId } from "./useGlobeLayers";
 
 const BriefGlobe = dynamic(() => import("./BriefGlobe"), {
@@ -79,11 +81,15 @@ function GuestExplore({ onExit }: { onExit(): void }) {
   const [command, setCommand] = useState<GlobeCommand | null>(null);
   const issue = (kind: GlobeCommand["kind"]) => setCommand((p) => ({ kind, seq: (p?.seq ?? 0) + 1 }));
   // 들어가자마자 천천히 돈다. 지구본을 마우스 왼쪽 버튼으로 누를 때만 멈추고, 저절로 다시 돌지 않는다(▶·스페이스바로)
-  const { rotating, play, pause, stop } = useAutoRotate(true);
+  // 들어가자마자 천천히 회전 ("동작 줄이기" 설정이면 멈춘 채로)
+  const { rotating, play, pause, stop } = useAutoRotate(true, { initial: true });
   const layers = useGlobeLayers(true, false); // 비행기는 회원 전용 — 받지 않는다
   const on = { ...layers.on, flights: false };
   const [panel, setPanel] = useState(false);
   const [pick, setPick] = useState<LayerPick | null>(null);
+  const layersOn = GUEST_LAYERS.filter((id) => on[id]).length; // 레이어 버튼 배지
+  // 위쪽 안내 문구: 5초 뒤 흐려지고, 마우스를 위쪽에 올리면 다시 보인다
+  const hint = useFadingHint(true);
   const toggle = (id: LayerId, v: boolean) => {
     layers.toggle(id, v);
     if (!v) setPick(null);
@@ -105,7 +111,6 @@ function GuestExplore({ onExit }: { onExit(): void }) {
     onExit();
   }, [stop, onExit]);
   useEffect(() => {
-    play(); // 들어가자마자 천천히 회전
     exitBtn.current?.focus();
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -119,7 +124,7 @@ function GuestExplore({ onExit }: { onExit(): void }) {
 
   const ctl = "grid h-9 w-9 place-items-center rounded-xl text-white/90 hover:bg-white/15";
   return (
-    <section aria-label={t("지구본 둘러보기", "Explore the globe")} data-auto-rotate={rotating ? "on" : "off"} className="fixed inset-0 z-[60] overflow-hidden bg-space">
+    <section aria-label={t("지구본 둘러보기", "Explore the globe")} data-auto-rotate={rotating ? "on" : "off"} className="fixed inset-0 z-[60] overflow-hidden bg-space" onPointerMove={hint.onPointerMove}>
       {failure ? (
         <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-white">
           <p className="text-base font-bold">{t("지구본을 표시할 수 없습니다", "Can't display the globe")}</p>
@@ -157,8 +162,16 @@ function GuestExplore({ onExit }: { onExit(): void }) {
           <span aria-hidden className="text-xl leading-none">－</span>
         </button>
         <ToolbarDivider />
-        <button className={`${ctl} ${panel ? "bg-white/15" : ""}`} aria-label={t("지구본 레이어", "Globe layers")} aria-expanded={panel} title={t("레이어: 위성·지진", "Layers: satellites, earthquakes")} onClick={() => setPanel((v) => !v)}>
+        <button
+          className={`${ctl} relative ${panel ? "bg-white/15" : ""}`}
+          // 켜진 수는 이름에 함께 (배지는 화면 읽기 프로그램에 안 읽힘)
+          aria-label={layersOn ? t(`지구본 레이어 (${layersOn}개 켜짐)`, `Globe layers (${layersOn} on)`) : t("지구본 레이어", "Globe layers")}
+          aria-expanded={panel}
+          title={t(`레이어 (${layersOn}개 켜짐)`, `Layers (${layersOn} on)`)}
+          onClick={() => setPanel((v) => !v)}
+        >
           <LayersIcon />
+          <LayerCountBadge count={layersOn} />
         </button>
         <ToolbarDivider />
         <button className={ctl} aria-pressed={rotating} aria-label={t("지구본 회전", "Rotate globe")} aria-keyshortcuts="Space" title={rotating ? t("회전 멈추기 (스페이스바)", "Stop rotating (Space)") : t("지금 회전하기 (스페이스바)", "Rotate now (Space)")} onClick={() => (rotating ? pause() : play())}>
@@ -190,12 +203,15 @@ function GuestExplore({ onExit }: { onExit(): void }) {
         </button>
       </div>
       <ShortcutHelp open={help} onClose={closeHelp} flights={false} />
-      <p className="pointer-events-none absolute left-1/2 top-[4.5rem] -translate-x-1/2 rounded-full bg-space/65 px-4 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15 backdrop-blur-md sm:top-4">
+      <p
+        className={`pointer-events-none absolute left-1/2 top-[4.5rem] -translate-x-1/2 transition-opacity duration-500 ${hint.shown ? "opacity-100" : "opacity-0"} rounded-full bg-space/65 px-4 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15 backdrop-blur-md sm:top-4`}
+      >
         {t("드래그로 둘러보세요 · 나라에 마우스를 올리면 이름이 보입니다", "Drag to look around · hover over a country to see its name")}
         <span className="hidden md:inline">{t(" · 단축키는 / 키", " · Press / for shortcuts")}</span>
       </p>
       {panel && <LayerPanel on={on} onToggle={toggle} onClose={() => setPanel(false)} flightsAllowed={false} signedIn={false} only={GUEST_LAYERS} />}
-      <div className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col items-start gap-2">
+      {/* 좁은 화면: 레이어 패널(아래쪽 시트)이 열려 있는 동안은 정보 칸을 숨긴다 (겹침) */}
+      <div className={`${LAYER_INFO_STACK} ${panel ? "max-sm:hidden" : ""}`}>
         {pick && pick.kind !== "flight" && <LayerPickCard pick={pick} onClose={() => setPick(null)} />}
         <LayerStatus on={on} quakes={layers.quakes} satellites={layers.satellites} flights={layers.flights} flightsAllowed={false} />
       </div>

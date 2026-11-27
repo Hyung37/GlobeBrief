@@ -198,6 +198,8 @@ export function LoginForm() {
   const [pending, setPending] = useState(false);
   const [lockedOut, setLockedOut] = useState(false);
   const [busy, setBusy] = useState(false);
+  // 로그인 상태 유지 (기본 꺼짐 — 공용 PC에서 로그아웃을 잊어도 다음 사람이 들어가지 않게)
+  const [remember, setRemember] = useState(false);
 
   if (acc.user && !busy) return <AlreadyIn />;
 
@@ -208,7 +210,7 @@ export function LoginForm() {
     setPending(false);
     setLockedOut(false);
     try {
-      await login(username, password);
+      await login(username, password, remember);
       toast(t("로그인했습니다", "Logged in"));
       router.replace(next);
     } catch (err) {
@@ -234,6 +236,19 @@ export function LoginForm() {
         <p className="-mt-2 text-xs text-muted">
           {t(`비밀번호를 ${LOGIN_MAX_FAILURES}번 틀리면 계정이 잠기고, 관리자에게 문의해야 풀립니다.`, `After ${LOGIN_MAX_FAILURES} wrong passwords the account is locked until an admin resets it.`)}
         </p>
+        <div className="flex items-start gap-2.5">
+          <input id="login-remember" type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} aria-describedby="login-remember-help" className="mt-0.5 h-4 w-4 shrink-0 accent-accent" />
+          <div className="text-sm">
+            <label htmlFor="login-remember" className="font-semibold text-ink-2">
+              {t("로그인 상태 유지", "Keep me logged in")}
+            </label>
+            <p id="login-remember-help" className="mt-0.5 text-xs leading-relaxed text-muted">
+              {remember
+                ? t("30일 동안 쓰지 않으면 로그아웃됩니다. 공용 PC에서는 켜지 마세요.", "You'll be logged out after 30 days without use. Don't use this on a shared computer.")
+                : t("브라우저를 닫거나 12시간 동안 쓰지 않으면 로그아웃됩니다.", "You'll be logged out when you close the browser or after 12 hours without use.")}
+            </p>
+          </div>
+        </div>
         {error && (
           <p role="alert" className="rounded-xl bg-bad-soft px-3 py-2 text-sm font-semibold text-bad">
             {error}

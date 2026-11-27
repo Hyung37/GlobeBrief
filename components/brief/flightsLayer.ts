@@ -5,7 +5,10 @@ import { projectFlight, type Flight } from "@/lib/layers/flights";
 
 /** 한 번에 그릴 수 있는 최대 비행기 수 (전 세계 떠 있는 비행기는 보통 5천~1만 대) */
 export const MAX_FLIGHTS = 20_000;
-const FLIGHT_COLOR = "#fbbf24";
+/** 비행기 색: 평소 주황(호박색). 분쟁·폭력 레이어가 켜지면 나라 색(노랑·주황 단계)과 헷갈리지 않게 연한 파랑 */
+export const FLIGHT_COLOR = "#fbbf24";
+export const FLIGHT_COLOR_ON_CONFLICTS = "#93c5fd";
+export const flightColorFor = (conflictsOn: boolean) => (conflictsOn ? FLIGHT_COLOR_ON_CONFLICTS : FLIGHT_COLOR);
 /** 마우스를 올린 비행기: 하늘색 고리 + 흰 기체, 이만큼 크게 */
 const HIGHLIGHT_COLOR = "#38bdf8";
 const HIGHLIGHT_SCALE = 1.9;
@@ -109,6 +112,12 @@ export function createFlightLayer(globeRadius: number): FlightLayer {
   const group = new Group();
   group.add(mesh, highlight);
   return { group, mesh, highlight };
+}
+
+/** 모든 비행기 색을 바꾼다 (같은 재질 하나를 쓰므로 한 번에) */
+export function setFlightColor(layer: FlightLayer, color: string) {
+  const m = layer.mesh.material as MeshBasicMaterial;
+  if (`#${m.color.getHexString()}` !== color) m.color.set(color);
 }
 
 /** 비행기를 모두 숨긴다 (레이어를 끄거나 자료가 없을 때). 빈 위치 목록을 돌려준다 */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PerspectiveCamera, Vector3 } from "three";
-import { flightAltitude, flightBasis, flightScale, globeXYZ, pickFlightOnScreen } from "@/components/brief/flightsLayer";
+import { createFlightLayer, flightAltitude, flightBasis, flightColorFor, flightScale, globeXYZ, pickFlightOnScreen, setFlightColor } from "@/components/brief/flightsLayer";
+import { TIER_STYLE } from "@/components/brief/conflictStyle";
 
 const v = (o: { x: number; y: number; z: number }) => new Vector3(o.x, o.y, o.z);
 
@@ -94,5 +95,19 @@ describe("pickFlightOnScreen (마우스 아래 비행기 — 화면 픽셀 기�
 
   it("지구 뒤편 비행기는 화면에 겹쳐 보여도 고르지 않는다", () => {
     expect(pickFlightOnScreen([at(0, 180)], camera, W, H, W / 2, H / 2, 12)).toBeNull();
+  });
+});
+
+describe("비행기 색 (분쟁·폭력 레이어와 겹치지 않게)", () => {
+  it("평소 주황, 분쟁 레이어가 켜지면 나라 단계 색(노랑·주황·빨강)과 다른 색", () => {
+    expect(flightColorFor(false)).toBe("#fbbf24");
+    const swatches = Object.values(TIER_STYLE).map((t) => t.swatch);
+    expect(swatches).not.toContain(flightColorFor(true));
+    expect(flightColorFor(true)).not.toBe(flightColorFor(false));
+  });
+  it("모든 비행기 색을 한 번에 바꾼다", () => {
+    const layer = createFlightLayer(100);
+    setFlightColor(layer, flightColorFor(true));
+    expect(`#${(layer.mesh.material as unknown as { color: { getHexString(): string } }).color.getHexString()}`).toBe(flightColorFor(true));
   });
 });

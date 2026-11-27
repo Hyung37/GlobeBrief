@@ -8,6 +8,7 @@ import { cached, shared } from "./cache";
 import {
   acdYearOf,
   clusterEvents,
+  countEventsByCountry,
   eventsFrom,
   isMappable,
   parseCountryYear,
@@ -60,6 +61,8 @@ export interface ConflictsResponse {
     countryLevel: { count: number; deaths: number };
     /** 최근 사건 자료를 못 받았으면 이유 (나라 칠하기는 그대로 보여 준다) */
     error: string | null;
+    /** 나라별 최근 사건 수·사망자 (나라 단위 위치 사건 포함). 못 받았으면 null — 0건과 구분한다 */
+    byCountry: Record<string, { count: number; deaths: number }> | null;
   };
   /** 지도에 칠할 수 없는 나라 번호 (감추지 않고 알린다) */
   unmapped: number[];
@@ -104,7 +107,7 @@ const loadCountries = shared(`layers:conflicts:countries:v3:${acdVersion()}`, 12
 });
 
 /** 최근 사건(세 종류) — 따로 캐시해서, 이것만 실패해도 나라 칠하기는 보여 준다 (실패는 저장되지 않음) */
-const loadEvents = shared(`layers:conflicts:events:v3:${candidateVersions().join(",")}`, 12 * 3600, async () => {
+const loadEvents = shared(`layers:conflicts:events:v4:${candidateVersions().join(",")}`, 12 * 3600, async () => {
   const today = new Date();
   const from = eventsFrom(today);
   let events: ConflictEvent[] = [];
@@ -140,7 +143,10 @@ const loadConflicts = cached<ConflictsResponse>(10 * 60_000, 10 * 60_000, async 
     year,
     countries,
     points: clusterEvents(events.filter(isMappable)),
-    events: { versions, from, to, ...sum(events), byType, countryLevel: sum(events.filter((e) => !isMappable(e))), error: eventsError },
+    events: { versions, from, to, ...sum(events), byType, countryLevel: sum(events.filter((e) => !isMappable(e))),
+      error: eventsError,
+      byCountry: eventsError ? null : countEventsByCountry(events),
+    },
     unmapped,
     fetchedAt: new Date().toISOString(),
   };

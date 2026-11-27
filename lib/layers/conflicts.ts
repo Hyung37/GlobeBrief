@@ -122,6 +122,8 @@ export interface ConflictEvent {
   id: number;
   conflictId: number;
   conflictName: string;
+  /** 사건이 일어난 나라 (GED country_id → ISO alpha-2). 지도에 없는 번호면 null */
+  country: string | null;
   violence: ViolenceType;
   lat: number;
   lng: number;
@@ -157,6 +159,7 @@ export function parseGedEvents(body: unknown, today: Date): ConflictEvent[] {
       id: num(r.id) ?? 0,
       conflictId: num(r.conflict_new_id) ?? 0,
       conflictName: str(r.conflict_name),
+      country: gwToIso2(num(r.country_id) ?? -1),
       violence,
       lat,
       lng,
@@ -166,6 +169,42 @@ export function parseGedEvents(body: unknown, today: Date): ConflictEvent[] {
     });
   }
   return out;
+}
+
+/** 나라별 최근 사건 수·사망자. 위치가 나라 단위로만 알려진 사건도 그 나라 사건이므로 센다 */
+export function countEventsByCountry(events: ConflictEvent[]): Record<string, { count: number; deaths: number }> {
+  const out: Record<string, { count: number; deaths: number }> = {};
+  for (const e of events) {
+    if (!e.country) continue;
+    const c = (out[e.country] ??= { count: 0, deaths: 0 });
+    c.count += 1;
+    c.deaths += e.deaths;
+  }
+  return out;
+}
+
+/** 나라 카드에 보여 줄 이름 수 (나머지는 "외 N건") */
+export const CARD_NAMES = 2;
+
+export interface ViolenceShare {
+  type: ViolenceType;
+  deaths: number;
+  /** 그 나라 전체 사망자 중 비율 (0~1) */
+  share: number;
+  names: string[];
+  /** 보여 주지 않은 분쟁 이름 수 */
+  more: number;
+}
+
+/** 나라 카드(말풍선·고정 카드)의 종류별 줄: 범례 순서, 사망자가 있는 종류만 */
+export function violenceBreakdown(v: CountryViolence): ViolenceShare[] {
+  return VIOLENCE_TYPES.filter((type) => v.deaths[type] > 0).map((type) => ({
+    type,
+    deaths: v.deaths[type],
+    share: v.deaths.total > 0 ? v.deaths[type] / v.deaths.total : 0,
+    names: v.names[type].slice(0, CARD_NAMES),
+    more: Math.max(0, v.names[type].length - CARD_NAMES),
+  }));
 }
 
 export interface ConflictPoint {

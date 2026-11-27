@@ -110,3 +110,11 @@ body {
     background-position: -200% 0;
   }
 }
+/* 지구본 말풍선(react-globe.gl의 float-tooltip): 말풍선마다 자기 바탕·여백을 그리므로 라이브러리 기본 틀(검은 여백·폭 제한)은 뺀다.
+   라이브러리 CSS가 나중에 들어오므로 지구본 영역 선택자로 우선순위를 높인다 */
+[data-globe-surface] .float-tooltip-kap {
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  max-width: none;
+}

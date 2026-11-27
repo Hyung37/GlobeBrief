@@ -9,7 +9,7 @@ const cy = (country_id: number, sb: number, ns = 0, os = 0) => ({
   country: String(country_id), country_id, year: 2025, sb_total_deaths_best: sb, ns_total_deaths_best: ns, os_total_deaths_best: os,
   sb_dyad_names: "NO_DYAD", ns_dyad_names: "NO_DYAD", os_dyad_names: "NO_DYAD",
 });
-const battle = (id: number, date = "2026-10-05", where_prec = 1, best = 4, type = 1) => ({ id, type_of_violence: type, conflict_new_id: 1, conflict_name: "Russia - Ukraine", latitude: 48.5, longitude: 37.9, date_end: date, best, where_prec });
+const battle = (id: number, date = "2026-10-05", where_prec = 1, best = 4, type = 1) => ({ id, type_of_violence: type, conflict_new_id: 1, conflict_name: "Russia - Ukraine", country_id: 369, latitude: 48.5, longitude: 37.9, date_end: date, best, where_prec });
 
 type Route = (url: URL) => { status?: number; body?: unknown };
 
@@ -87,6 +87,8 @@ describe("UCDP 분쟁 레이어 서버", () => {
     expect(res.events).toMatchObject({ versions: ["26.0.10"], from: "2026-08-28", to: "2026-10-31", count: 5, deaths: 5655, error: null });
     expect(res.events.byType).toEqual({ state: { count: 4, deaths: 5652 }, nonstate: { count: 0, deaths: 0 }, onesided: { count: 1, deaths: 3 } });
     expect(res.events.countryLevel).toEqual({ count: 1, deaths: 5640 });
+    // 나라 카드의 '최근 사건' 줄: 나라 단위 사건(13)도 그 나라 사건으로 센다
+    expect(res.events.byCountry).toEqual({ UA: { count: 5, deaths: 5655 } });
     expect(res.points.map((p) => [p.violence, p.events, p.deaths])).toEqual([
       ["state", 3, 12],
       ["onesided", 1, 3],
@@ -109,6 +111,7 @@ describe("UCDP 분쟁 레이어 서버", () => {
     expect(res.countries.map((c) => c.code)).toEqual(["UA"]);
     expect(res.points).toEqual([]);
     expect(res.events.error).toMatch(/HTTP 500/);
+    expect(res.events.byCountry).toBeNull(); // 0건과 구분
   });
 
   it("토큰을 거절하면 그 이유를 알린다", async () => {

@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { accountOf } from "@/lib/auth/server";
+import { issueSessionMark } from "@/lib/auth/session-cookie";
 
 /** Email-confirmation / magic-link callback (live mode). Never publicly cached. */
 export async function GET(req: NextRequest) {
@@ -9,6 +11,11 @@ export async function GET(req: NextRequest) {
     const sb = await createSupabaseServerClient();
     const { error } = await sb.auth.exchangeCodeForSession(code);
     if (error) dest.pathname = "/login";
+    else {
+      // 이메일 확인 등으로 세션이 생겼으면 로그인 유지 표시도 (상태 유지는 고르지 않은 것으로 — 12시간)
+      const acc = await accountOf(sb);
+      if (acc) await issueSessionMark({ remember: false, admin: acc.role === "admin" });
+    }
   }
   const res = NextResponse.redirect(dest);
   res.headers.set("Cache-Control", "private, no-store");

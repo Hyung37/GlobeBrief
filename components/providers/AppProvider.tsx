@@ -7,6 +7,8 @@ import { previewPersonalClient, livePersonalClient, type PersonalClient } from "
 import { ApiClientError } from "@/lib/client/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { errorText as errorTextFor, translator, type Translate } from "@/lib/i18n";
+import { toast } from "@/lib/client/account";
+import { SESSION_NOTICE_COOKIE } from "@/lib/auth/session-mark";
 
 interface AppState {
   mode: "demo" | "live";
@@ -97,6 +99,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [mode, personal]);
 
   const refreshUnread = useCallback(() => setTick((t) => t + 1), []);
+
+  // 오래 안 써서 서버(proxy.ts)가 로그아웃시켰으면 한 번 알려 준다 (안내 쿠키는 읽고 바로 지움)
+  useEffect(() => {
+    if (mode !== "live" || !new RegExp(`(?:^|;\\s*)${SESSION_NOTICE_COOKIE}=idle`).test(document.cookie)) return;
+    document.cookie = `${SESSION_NOTICE_COOKIE}=; Max-Age=0; path=/`;
+    toast(
+      translator(storedLang() ?? "ko")(
+        "오랫동안 사용하지 않아 로그아웃했습니다. 다시 로그인해 주세요.",
+        "You were logged out after a long time without use. Please log in again.",
+      ),
+    );
+  }, [mode]);
 
   // Poll for new notifications; pause while the tab is hidden (TRD §1.2).
   useEffect(() => {

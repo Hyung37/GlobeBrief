@@ -55,6 +55,13 @@ Secrets: `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALPHA_VANTAGE
 - 주의: 아이디만 알면 누구나 3번 틀려 남의 계정을 잠글 수 있다(결정된 정책). 잠김 문의가 잦으면 알려 줄 것.
 - 관리자 자신의 비밀번호는 설정 화면에서 바꾼다(관리자 화면에서 자기 계정은 재설정 불가).
 
+### 로그인 유지 기간 (2026-11-27)
+- Supabase 기본은 사실상 무기한 로그인(쿠키 약 400일, 갱신 토큰 만료 없음 — 시간 제한은 유료 요금제 기능)이라, 서버(`proxy.ts`)가 서명된 쿠키 `gb_session`의 마지막 사용 시각으로 직접 끊는다.
+- 기본: 브라우저를 닫거나 **12시간** 안 쓰면 로그아웃. 로그인 화면 "로그인 상태 유지": **30일**. 관리자 계정: 유지를 골라도 **8시간**, 브라우저를 닫으면 로그아웃.
+- 서명 비밀값은 `SUPABASE_SERVICE_ROLE_KEY`에서 만든다(따로 환경 변수 없음). 서비스 키를 바꾸면 모든 회원이 한 번 다시 로그인한다.
+- 이 규칙을 배포하면 **이미 로그인해 있던 회원은 한 번 로그아웃**된다(사용 표시가 없으므로) — 정상.
+- 시간을 바꾸려면 `lib/auth/session-mark.ts`의 `IDLE_LIMIT_SEC`(테스트 `tests/unit/session-mark.test.ts`도 함께) — 개인정보 처리방침 8조 문구도 같이 고친다.
+
 ## 5-2. 분쟁·폭력 레이어 (UCDP)
 
 둘러보기의 "분쟁·폭력" 레이어(회원 전용, 2026-11-27 변경). **나라 색** = UCDP Country-Year Dataset on Organized Violence(`organizedviolencecy`)의 그 해 사망자(국가 분쟁 `sb` + 무장 단체끼리 `ns` + 민간인 대상 `os`, best) 합계 단계 — 25~99 · 100~999 · 1,000~9,999 · 10,000 이상(구간은 GlobeBrief가 정함, 25명 미만은 칠하지 않음). **점** = UCDP GED 후보판의 최근 90일 사건, 세 종류 모두, 종류별 색(국가 분쟁 흰색 · 무장 단체끼리 보라 · 민간인 대상 하늘색), 크기 = 사망자. 위치가 나라 단위(`where_prec` 6 이상)인 사건은 점으로 그리지 않고 상태 칸에 따로 알린다. UCDP 쪽 번호는 0부터. 코드 `lib/layers/conflicts.ts`(해석)·`conflicts-service.ts`(호출, 12시간 공유 캐시)·`components/brief/conflictStyle.ts`(색).

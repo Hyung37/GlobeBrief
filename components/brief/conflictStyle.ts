@@ -20,6 +20,9 @@ export const VIOLENCE_LABEL: Record<ViolenceType, [string, string]> = {
 };
 
 /** 단계 구간 글자 (GlobeBrief가 정한 구간) */
+/** 단계 배지 글자색 (밝은 노랑·주황 바탕은 어두운 글자) */
+export const TIER_TEXT: Record<Tier, string> = { 1: "#1c1917", 2: "#1c1917", 3: "#ffffff", 4: "#ffffff" };
+
 export const TIER_LABEL: Record<Tier, [string, string]> = {
   1: ["25~99명", "25–99"],
   2: ["100~999명", "100–999"],

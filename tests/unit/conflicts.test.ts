@@ -3,7 +3,9 @@ import {
   acdYearOf,
   clusterEvents,
   CONFLICT_EVENT_DAYS,
+  countEventsByCountry,
   DEATH_TIERS,
+  violenceBreakdown,
   gwToIso2,
   isMappable,
   parseCountryYear,
@@ -139,6 +141,10 @@ describe("최근 사건 (GED 후보판) — 세 종류 모두", () => {
     ]);
     expect(res[3]).toMatchObject({ lat: 47.1, lng: 37.5, deaths: 3, wherePrec: 1 });
   });
+  it("사건이 일어난 나라(country_id, Gleditsch–Ward)를 나라 코드로 붙인다. 모르는 번호는 null", () => {
+    const res = parseGedEvents(envelope([ged({ id: 1 }), ged({ id: 2, country_id: "625" }), ged({ id: 3, country_id: 1 }), ged({ id: 4, country_id: null })]), today);
+    expect(res.map((e) => e.country)).toEqual(["UA", "SD", null, null]);
+  });
   it("좌표가 없거나 이상한 사건은 뺀다", () => {
     expect(parseGedEvents(envelope([ged({ latitude: null }), ged({ longitude: 400 })]), today)).toEqual([]);
   });
@@ -156,7 +162,7 @@ describe("최근 사건 (GED 후보판) — 세 종류 모두", () => {
 });
 
 describe("지점 묶기 (1° 칸 × 종류별 — 종류마다 색이 달라 따로 묶는다)", () => {
-  const ev = (o: Partial<ConflictEvent>): ConflictEvent => ({ id: 1, conflictId: 1, conflictName: "Russia - Ukraine", lat: 48.2, lng: 37.1, deaths: 5, date: "2026-10-01", wherePrec: 1, violence: "state", ...o });
+  const ev = (o: Partial<ConflictEvent>): ConflictEvent => ({ id: 1, conflictId: 1, conflictName: "Russia - Ukraine", country: "UA", lat: 48.2, lng: 37.1, deaths: 5, date: "2026-10-01", wherePrec: 1, violence: "state", ...o });
   it("같은 칸·같은 종류를 합치고 사망자·마지막 날짜를 모은다. 사망자가 많은 곳이 먼저", () => {
     const pts = clusterEvents([
       ev({ id: 1 }),
@@ -171,5 +177,34 @@ describe("지점 묶기 (1° 칸 × 종류별 — 종류마다 색이 달라 따
     expect(ua.lng).toBeCloseTo(37.5);
     expect(pts.find((p) => p.violence === "onesided")).toMatchObject({ events: 1, deaths: 2 });
     expect(pts[0].deaths).toBe(40);
+  });
+});
+
+describe("나라별 최근 사건 수 (분쟁 카드의 '최근 90일' 줄)", () => {
+  const ev = (o: Partial<ConflictEvent>): ConflictEvent => ({ id: 1, conflictId: 1, conflictName: "x", country: "UA", lat: 48, lng: 37, deaths: 5, date: "2026-10-01", wherePrec: 1, violence: "state", ...o });
+  it("나라마다 사건 수·사망자를 센다. 위치가 나라 단위로만 알려진 사건도 그 나라 사건이므로 센다. 나라를 모르는 사건은 뺀다", () => {
+    expect(
+      countEventsByCountry([ev({}), ev({ id: 2, deaths: 7, wherePrec: 6 }), ev({ id: 3, country: "SD", deaths: 40 }), ev({ id: 4, country: null, deaths: 99 })]),
+    ).toEqual({ UA: { count: 2, deaths: 12 }, SD: { count: 1, deaths: 40 } });
+  });
+});
+
+describe("나라 카드의 종류별 나눔 (말풍선·고정 카드가 같이 씀)", () => {
+  const v = {
+    code: "SD",
+    tier: 4 as const,
+    deaths: { state: 6000, nonstate: 3000, onesided: 1000, total: 10000 },
+    names: { state: ["Government of Sudan - RSF"], nonstate: ["RSF - SPLM-N", "A - B", "C - D", "E - F"], onesided: [] },
+  };
+  it("종류 순서는 범례와 같고, 비율(합 1)과 분쟁 이름(2개까지 + 나머지 수)을 준다", () => {
+    expect(violenceBreakdown(v)).toEqual([
+      { type: "state", deaths: 6000, share: 0.6, names: ["Government of Sudan - RSF"], more: 0 },
+      { type: "nonstate", deaths: 3000, share: 0.3, names: ["RSF - SPLM-N", "A - B"], more: 2 },
+      { type: "onesided", deaths: 1000, share: 0.1, names: [], more: 0 },
+    ]);
+  });
+  it("사망자가 0명인 종류는 줄을 만들지 않는다", () => {
+    const r = violenceBreakdown({ ...v, deaths: { state: 0, nonstate: 98, onesided: 0, total: 98 } });
+    expect(r.map((x) => [x.type, x.share])).toEqual([["nonstate", 1]]);
   });
 });

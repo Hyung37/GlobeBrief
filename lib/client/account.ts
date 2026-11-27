@@ -46,8 +46,9 @@ export function refreshAccount(): Promise<void> {
   return loading;
 }
 
-export async function login(username: string, password: string) {
-  const { data } = await apiFetch<Me>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) });
+/** 로그인. remember: '로그인 상태 유지' (30일, 아니면 12시간 안 쓰면 로그아웃) */
+export async function login(username: string, password: string, remember = false) {
+  const { data } = await apiFetch<Me>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password, remember }) });
   apply(data);
 }
 

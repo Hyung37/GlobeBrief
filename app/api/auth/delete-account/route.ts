@@ -5,6 +5,7 @@ import { validateDeleteAccount } from "@/lib/auth/rules";
 import { getServerConfig } from "@/lib/config";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { clearSessionMark } from "@/lib/auth/session-cookie";
 
 /**
  * 회원 탈퇴 { password }. 누구의 계정인지는 세션에서만 정하고(AGENTS 원칙 4), 현재 비밀번호로 한 번 더 확인한다.
@@ -37,5 +38,6 @@ export const POST = handler(async (req: Request) => {
   } catch {
     // 쿠키 정리 실패는 무시 — 계정이 없어 다음 요청부터 로그인 전 상태가 된다
   }
+  await clearSessionMark();
   return ok({ user: null }, {}, { personal: true });
 });
