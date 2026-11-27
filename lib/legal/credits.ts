@@ -158,8 +158,8 @@ export const DATA_CREDITS: DataGroup[] = [
         name: "UCDP (Uppsala Conflict Data Program)",
         url: "https://ucdp.uu.se",
         use: {
-          ko: "분쟁 지역: UCDP/PRIO Armed Conflict Dataset(전쟁 국가)과 UCDP GED 후보판(최근 전투 지점)",
-          en: "Conflict zones: UCDP/PRIO Armed Conflict Dataset (countries at war) and UCDP GED Candidate (recent battle sites)",
+          ko: "분쟁·폭력: UCDP Country-Year Dataset on Organized Violence(나라별 연간 사망자)와 UCDP GED 후보판(최근 사건 지점)",
+          en: "Conflict & violence: UCDP Country-Year Dataset on Organized Violence (deaths per country and year) and UCDP GED Candidate (recent event sites)",
         },
         terms: { ko: `CC BY 4.0. ${UCDP_CITATION}`, en: `CC BY 4.0. ${UCDP_CITATION}` },
       },

@@ -11,7 +11,8 @@ import { sharpDayTexture, webglRendererName } from "@/lib/globe/texture";
 import { circleRing, epicenterSize, type QuakeWithZone } from "@/lib/layers/earthquakes";
 import { displayAltitude, isKoreanSatellite, satelliteLabel, satelliteModel, satPosition, type SatPosition } from "@/lib/layers/satellites";
 import { flightSummary, type Flight } from "@/lib/layers/flights";
-import type { ConflictPoint } from "@/lib/layers/conflicts";
+import type { ConflictPoint, CountryViolence } from "@/lib/layers/conflicts";
+import { TIER_STYLE, VIOLENCE_COLOR, VIOLENCE_LABEL } from "./conflictStyle";
 import { useApp } from "@/components/providers/AppProvider";
 import { localeOf, translator } from "@/lib/i18n";
 import type { Lang } from "@/lib/contracts/ai";
@@ -41,11 +42,11 @@ export interface GlobeSatellite {
   line2: string;
 }
 
-/** 분쟁 지역 레이어에 넘기는 값: 전쟁 국가(나라 → 전쟁 이름들)와 최근 전투 지점 */
+/** 분쟁·폭력 레이어에 넘기는 값: 나라별 연간 폭력(단계)과 최근 사건 지점 */
 export interface GlobeConflicts {
   /** UCDP 연간 자료 연도 (예: 2025) */
   year: number;
-  countries: Map<string, string[]>;
+  countries: Map<string, CountryViolence>;
   points: ConflictPoint[];
 }
 /** 전투 지점: 진앙 점과 같은 점 층에 그리므로 표시를 붙여 구분한다 */
@@ -197,11 +198,22 @@ const polygonLabelFor = (lang: Lang, conflicts: GlobeConflicts | undefined) => {
     const c = code ? COUNTRY_BY_CODE.get(code) : null;
     if (!c) return "";
     const name = lang === "en" ? c.name_en : `${c.name_ko} · ${c.name_en}`;
-    const wars = code ? conflicts?.countries.get(code) : undefined;
-    if (!wars?.length) return `<div style="${TIP};background:rgba(2,6,23,.85)">${name}</div>`;
-    // 분쟁 이름은 UCDP 원문(영어) 그대로
-    const head = t(`⚔ 전쟁 (UCDP ${conflicts!.year}년 기준)`, `⚔ War (UCDP, ${conflicts!.year})`);
-    return `<div style="${TIP};background:rgba(127,29,29,.92)">${name}<br><span style="font-weight:500">${head}: ${esc(wars.join(" / "))}</span></div>`;
+    const v = code ? conflicts?.countries.get(code) : undefined;
+    if (!v) return `<div style="${TIP};background:rgba(2,6,23,.85)">${name}</div>`;
+    const loc = localeOf(lang);
+    const head = t(
+      `⚔ ${conflicts!.year}년 조직적 폭력 사망 약 ${v.deaths.total.toLocaleString(loc)}명 (UCDP)`,
+      `⚔ ${conflicts!.year}: about ${v.deaths.total.toLocaleString(loc)} deaths in organized violence (UCDP)`,
+    );
+    // 종류별 사망자와 분쟁 이름(UCDP 원문, 영어 — 종류마다 2개까지)
+    const rows = (["state", "nonstate", "onesided"] as const)
+      .filter((k) => v.deaths[k] > 0)
+      .map((k) => {
+        const names = v.names[k].slice(0, 2).join(" / ") + (v.names[k].length > 2 ? " …" : "");
+        return `<span style="color:${VIOLENCE_COLOR[k]}">●</span> ${t(...VIOLENCE_LABEL[k])} ${v.deaths[k].toLocaleString(loc)}${t("명", "")}${names ? ` · ${esc(names)}` : ""}`;
+      })
+      .join("<br>");
+    return `<div style="${TIP};background:rgba(69,10,10,.93);max-width:360px;white-space:normal">${name}<br><span style="font-weight:500">${head}<br>${rows}</span></div>`;
   };
 };
 
@@ -227,8 +239,8 @@ function labelVisibility(el: HTMLElement, visible: boolean) {
   if (b.style.transform !== next) b.style.transform = next;
 }
 
-const pointColor = (d: object) => (isBattle(d) ? "#fb923c" : (d as QuakeWithZone).damage ? "#ef4444" : "#f87171");
-/** 전투 지점 크기: 사망자 수의 로그 (1명 ≈ 0.14, 1,000명 ≈ 0.38) */
+const pointColor = (d: object) => (isBattle(d) ? VIOLENCE_COLOR[d.violence] : (d as QuakeWithZone).damage ? "#ef4444" : "#f87171");
+/** 사건 지점 크기: 사망자 수의 로그 (1명 ≈ 0.14, 1,000명 ≈ 0.38) */
 const battleSize = (deaths: number) => 0.12 + 0.085 * Math.log10(1 + deaths);
 
 const pointLabelFor = (lang: Lang) => {
@@ -237,7 +249,8 @@ const pointLabelFor = (lang: Lang) => {
     if (isBattle(d)) {
       const n = d.events.toLocaleString(localeOf(lang));
       const deaths = d.deaths.toLocaleString(localeOf(lang));
-      return `<div style="${TIP};background:rgba(124,45,18,.92)">${t(`전투 지점 · 사건 ${n}건 · 사망 약 ${deaths}명`, `Battle site · ${n} events · about ${deaths} deaths`)} · ${t(`마지막 ${d.lastDate}`, `last ${d.lastDate}`)}<br><span style="font-weight:500">${esc(d.conflictNames.join(" / "))}</span></div>`;
+      const names = d.conflictNames.slice(0, 3).join(" / ") + (d.conflictNames.length > 3 ? " …" : "");
+      return `<div style="${TIP};background:rgba(15,23,42,.94);max-width:360px;white-space:normal"><span style="color:${VIOLENCE_COLOR[d.violence]}">●</span> ${t(...VIOLENCE_LABEL[d.violence])} · ${t(`사건 ${n}건 · 사망 약 ${deaths}명`, `${n} events · about ${deaths} deaths`)} · ${t(`마지막 ${d.lastDate}`, `last ${d.lastDate}`)}<br><span style="font-weight:500">${esc(names)}</span></div>`;
     }
     const q = d as QuakeWithZone;
     return `<div style="${TIP};background:rgba(127,29,29,.9)">${t(`진앙 · 규모 ${q.mag.toFixed(1)}`, `Epicenter · M${q.mag.toFixed(1)}`)} · ${esc(q.place)}</div>`;
@@ -505,7 +518,7 @@ export default function BriefGlobe({
     const battles = conflicts?.points.length ? conflicts.points.map((p): BattlePoint => ({ ...p, battle: true })) : null;
     return battles ? [...quakes, ...battles] : quakes;
   }, [quakes, conflicts]);
-  const war = conflicts?.countries;
+  const violence = conflicts?.countries;
 
   // 지구본은 값(함수)이 바뀐 속성만 다시 계산한다. 위성 위치가 1초마다 바뀌어 다시 그려질 때
   // 나라 다각형·진앙 점을 매번 다시 계산하지 않도록, 아래 함수들은 쓰는 값이 바뀔 때만 새로 만든다.
@@ -514,24 +527,26 @@ export default function BriefGlobe({
       if (isZone(f)) return "rgba(239, 68, 68, 0.28)";
       const code = (f as CountryFeature).code;
       if (code && code === selected) return "rgba(56, 189, 248, 0.40)";
-      if (code && code === hover) return war?.has(code) ? "rgba(239, 68, 68, 0.45)" : "rgba(255, 255, 255, 0.20)";
-      if (code && war?.has(code)) return "rgba(220, 38, 38, 0.32)";
+      const v = code ? violence?.get(code) : undefined;
+      if (code && code === hover) return v ? TIER_STYLE[v.tier as 1].hover : "rgba(255, 255, 255, 0.20)";
+      if (v) return TIER_STYLE[v.tier as 1].fill;
       if (code && hot.has(code)) return "rgba(251, 191, 36, 0.30)";
       return "rgba(255, 255, 255, 0.01)";
     },
-    [selected, hover, hot, war],
+    [selected, hover, hot, violence],
   );
   const stroke = useCallback(
     (f: object) => {
       if (isZone(f)) return "rgba(248, 113, 113, 0.95)";
       const code = (f as CountryFeature).code;
       if (code && code === selected) return "rgba(125, 211, 252, 1)";
-      if (code && war?.has(code)) return "rgba(248, 113, 113, 0.9)";
+      const v = code ? violence?.get(code) : undefined;
+      if (v) return TIER_STYLE[v.tier as 1].stroke;
       if (code && hot.has(code)) return "rgba(252, 211, 77, 0.9)";
       if (code && sup.has(code)) return "rgba(186, 230, 253, 0.75)";
       return "rgba(255, 255, 255, 0.25)";
     },
-    [selected, hot, sup, war],
+    [selected, hot, sup, violence],
   );
   const selectedAlt = cloudOpacity(povAlt) > 0.05 ? ALT.selected : ALT.selectedLow;
   const polygonAltitude = useCallback(
@@ -567,8 +582,8 @@ export default function BriefGlobe({
   const onPointClick = useCallback(
     (d: object) => {
       if (isBattle(d)) {
-        const { lat, lng, events, deaths, lastDate, conflictNames } = d;
-        return onLayerPick?.({ kind: "conflict", point: { lat, lng, events, deaths, lastDate, conflictNames } });
+        const { violence: kind, lat, lng, events, deaths, lastDate, conflictNames } = d;
+        return onLayerPick?.({ kind: "conflict", point: { violence: kind, lat, lng, events, deaths, lastDate, conflictNames } });
       }
       onLayerPick?.({ kind: "quake", quake: d as QuakeWithZone });
     },
@@ -712,7 +727,12 @@ export default function BriefGlobe({
               : ""
         }
       </button>`;
-    el.querySelector("button")!.addEventListener("click", (e) => {
+    const button = el.querySelector("button")!;
+    // 지구본 라이브러리는 영역 전체의 pointerdown/pointerup으로 "마우스 아래 나라 클릭"을 만든다. 말풍선을 누를 때 그게 같이
+    // 일어나면, 말풍선 아래가 그 나라 땅일 때 "같은 나라 다시 누름 = 선택 해제"가 되어 둘러보기를 나가며 국가 카드가 사라졌다.
+    // 그래서 말풍선에서 시작한 누르기는 지구본에 전하지 않는다 (2026-11-27)
+    button.addEventListener("pointerdown", (e) => e.stopPropagation());
+    button.addEventListener("click", (e) => {
       e.stopPropagation();
       onLabelRef.current(l);
     });

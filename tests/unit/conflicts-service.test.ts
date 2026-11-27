@@ -4,9 +4,12 @@ vi.mock("server-only", () => ({}));
 
 /** UCDP 응답 (쪽마다) */
 const page = (rows: unknown[], totalPages = 1) => ({ TotalCount: rows.length, TotalPages: totalPages, PreviousPageUrl: "", NextPageUrl: "", Result: rows });
-const war = { conflict_id: 1, location: "Russia, Ukraine", side_a: "Government of Russia (Soviet Union)", side_b: "Government of Ukraine", year: 2025, intensity_level: 2, type_of_conflict: 2, gwno_loc: "365, 369", territory_name: "" };
-const minor = { ...war, conflict_id: 2, location: "Colombia", gwno_loc: "100", intensity_level: 1 };
-const battle = (id: number, date = "2026-10-05") => ({ id, type_of_violence: 1, conflict_new_id: 1, conflict_name: "Russia - Ukraine", latitude: 48.5, longitude: 37.9, date_end: date, best: 4 });
+/** 나라별 연간 폭력 (organizedviolencecy) */
+const cy = (country_id: number, sb: number, ns = 0, os = 0) => ({
+  country: String(country_id), country_id, year: 2025, sb_total_deaths_best: sb, ns_total_deaths_best: ns, os_total_deaths_best: os,
+  sb_dyad_names: "NO_DYAD", ns_dyad_names: "NO_DYAD", os_dyad_names: "NO_DYAD",
+});
+const battle = (id: number, date = "2026-10-05", where_prec = 1, best = 4, type = 1) => ({ id, type_of_violence: type, conflict_new_id: 1, conflict_name: "Russia - Ukraine", latitude: 48.5, longitude: 37.9, date_end: date, best, where_prec });
 
 type Route = (url: URL) => { status?: number; body?: unknown };
 
@@ -57,36 +60,53 @@ describe("UCDP 분쟁 레이어 서버", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("연간 자료(26.1 → 2025년)의 전쟁 + 후보판의 최근 전투를 모든 쪽에서 받는다. 토큰은 머리글로만", async () => {
+  it("나라별 연간 폭력(26.1 → 2025년, 세 종류 합) + 후보판의 최근 사건(세 종류)을 모든 쪽에서 받는다. 쪽 번호는 0부터. 토큰은 머리글로만", async () => {
+    // 실제 UCDP처럼: 쪽 번호는 0부터, 범위 밖 쪽은 빈 결과 (2026-11-27 실제 응답으로 확인)
     const calls = mockFetch((url) => {
-      if (url.pathname === "/api/ucdpprioconflict/26.1") return { body: page([war, minor]) };
+      const n = Number(url.searchParams.get("page"));
+      if (url.pathname === "/api/organizedviolencecy/26.1") return { body: n === 0 ? page([cy(369, 90000, 0, 345), cy(70, 0, 7800, 104), cy(135, 3, 10)]) : page([]) };
       if (url.pathname === "/api/gedevents/26.0.10")
-        return { body: url.searchParams.get("page") === "1" ? page([battle(10), battle(11)], 2) : page([battle(11), battle(12, "2026-10-20")], 2) };
+        return {
+          body:
+            n === 0
+              ? page([battle(10), battle(11), battle(14, "2026-10-06", 1, 3, 3)], 2)
+              : n === 1
+                ? page([battle(11), battle(12, "2026-10-20"), battle(13, "2026-10-31", 6, 5640)], 2)
+                : page([], 2),
+        };
       return { status: 404 };
     });
     const res = await load();
-    expect(res.acd).toEqual({ version: "26.1", year: 2025 });
-    expect(res.wars.map((w) => w.id)).toEqual([1]);
-    expect(res.countries).toEqual([
-      { code: "RU", wars: [1] },
-      { code: "UA", wars: [1] },
+    expect(res.year).toBe(2025);
+    expect(res.version).toBe("26.1");
+    expect(res.countries.map((c) => [c.code, c.tier, c.deaths.total])).toEqual([
+      ["UA", 4, 90345],
+      ["MX", 3, 7904],
+    ]); // 페루 13명은 25명 미만이라 빠짐
+    // 겹친 사건 11은 한 번만. 나라 단위 사건 13은 세지만 점으로 그리지 않는다
+    expect(res.events).toMatchObject({ versions: ["26.0.10"], from: "2026-08-28", to: "2026-10-31", count: 5, deaths: 5655, error: null });
+    expect(res.events.byType).toEqual({ state: { count: 4, deaths: 5652 }, nonstate: { count: 0, deaths: 0 }, onesided: { count: 1, deaths: 3 } });
+    expect(res.events.countryLevel).toEqual({ count: 1, deaths: 5640 });
+    expect(res.points.map((p) => [p.violence, p.events, p.deaths])).toEqual([
+      ["state", 3, 12],
+      ["onesided", 1, 3],
     ]);
-    expect(res.events).toMatchObject({ versions: ["26.0.10"], from: "2026-08-28", to: "2026-10-20", count: 3, error: null }); // 겹친 사건 11은 한 번만
-    expect(res.points).toHaveLength(1);
-    expect(res.points[0]).toMatchObject({ events: 3, deaths: 12 });
 
-    const acdCall = calls.find((c) => c.url.pathname.includes("ucdpprioconflict"))!;
-    expect(acdCall.url.searchParams.get("Year")).toBe("2025");
+    const pages = (part: string) => calls.filter((c) => c.url.pathname.includes(part)).map((c) => c.url.searchParams.get("page"));
+    expect(pages("gedevents")).toEqual(["0", "1"]);
+    expect(new Set(pages("organizedviolencecy"))).toEqual(new Set(["0"]));
+    const cyCall = calls.find((c) => c.url.pathname.includes("organizedviolencecy"))!;
+    expect(cyCall.url.searchParams.get("Year")).toBe("2025");
     const gedCall = calls.find((c) => c.url.pathname.includes("gedevents"))!;
-    expect(gedCall.url.searchParams.get("TypeOfViolence")).toBe("1");
+    expect(gedCall.url.searchParams.get("TypeOfViolence")).toBeNull(); // 세 종류 모두
     expect(gedCall.url.searchParams.get("StartDate")).toBe("2026-08-28");
     expect(calls.every((c) => c.token === "test-token" && !c.url.search.includes("test-token"))).toBe(true);
   });
 
-  it("최근 사건만 실패하면 전쟁 나라는 보여 주고 실패를 알린다", async () => {
-    mockFetch((url) => (url.pathname.includes("ucdpprioconflict") ? { body: page([war]) } : { status: 500 }));
+  it("최근 사건만 실패하면 나라 칠하기는 보여 주고 실패를 알린다", async () => {
+    mockFetch((url) => (url.pathname.includes("organizedviolencecy") ? { body: page([cy(369, 90000)]) } : { status: 500 }));
     const res = await load();
-    expect(res.countries.map((c) => c.code)).toEqual(["RU", "UA"]);
+    expect(res.countries.map((c) => c.code)).toEqual(["UA"]);
     expect(res.points).toEqual([]);
     expect(res.events.error).toMatch(/HTTP 500/);
   });

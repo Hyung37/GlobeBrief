@@ -192,7 +192,7 @@ function GuestExplore({ onExit }: { onExit(): void }) {
       <ShortcutHelp open={help} onClose={closeHelp} flights={false} />
       <p className="pointer-events-none absolute left-1/2 top-[4.5rem] -translate-x-1/2 rounded-full bg-space/65 px-4 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15 backdrop-blur-md sm:top-4">
         {t("드래그로 둘러보세요 · 나라에 마우스를 올리면 이름이 보입니다", "Drag to look around · hover over a country to see its name")}
-        <span className="hidden md:inline">{t(" · 단축키는 ? 키", " · Press ? for shortcuts")}</span>
+        <span className="hidden md:inline">{t(" · 단축키는 / 키", " · Press / for shortcuts")}</span>
       </p>
       {panel && <LayerPanel on={on} onToggle={toggle} onClose={() => setPanel(false)} flightsAllowed={false} signedIn={false} only={GUEST_LAYERS} />}
       <div className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col items-start gap-2">

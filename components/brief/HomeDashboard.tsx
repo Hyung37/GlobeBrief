@@ -151,20 +151,18 @@ export function HomeDashboard() {
     () => (explore && flightsAllowed && layers.flightList && flightsData ? { list: layers.flightList, maxSec: flightsData.refreshSec + 120 } : undefined),
     [explore, flightsAllowed, layers.flightList, flightsData],
   );
-  // 분쟁 지역: 전쟁 국가(나라 → 전쟁 이름, UCDP 원문)와 최근 전투 지점
+  // 분쟁·폭력: 나라별 연간 폭력(사망자 단계)과 최근 사건 지점
   const conflictsData = layers.conflicts.data;
-  const conflictLayer = useMemo<GlobeConflicts | undefined>(() => {
-    if (!explore || !conflictsData) return undefined;
-    const names = new Map(conflictsData.wars.map((w) => [w.id, w.territory ? `${w.location} (${w.territory})` : w.location]));
-    return {
-      year: conflictsData.acd.year,
-      countries: new Map(conflictsData.countries.map((c) => [c.code, c.wars.map((id) => names.get(id) ?? String(id))])),
-      points: conflictsData.points,
-    };
-  }, [explore, conflictsData]);
+  const conflictLayer = useMemo<GlobeConflicts | undefined>(
+    () =>
+      explore && conflictsData
+        ? { year: conflictsData.year, countries: new Map(conflictsData.countries.map((c) => [c.code, c])), points: conflictsData.points }
+        : undefined,
+    [explore, conflictsData],
+  );
   const [layerPanel, setLayerPanel] = useState(false);
   const [pick, setPick] = useState<LayerPick | null>(null);
-  const [help, setHelp] = useState(false); // 단축키 안내 (? 키)
+  const [help, setHelp] = useState(false); // 단축키 안내 (/ 키)
   const closeHelp = useCallback(() => setHelp(false), []);
   const toggleLayer = (id: LayerId, value: boolean) => {
     layers.toggle(id, value);
@@ -404,7 +402,7 @@ export function HomeDashboard() {
                   <>
                     {t("드래그로 둘러보고, 나라를 누르면 확대됩니다", "Drag to look around. Tap a country to zoom in.")}
                     {/* 단축키 안내는 키보드가 있는 넓은 화면에서만 */}
-                    <span className="hidden md:inline">{t(" · 단축키는 ? 키", " · Press ? for shortcuts")}</span>
+                    <span className="hidden md:inline">{t(" · 단축키는 / 키", " · Press / for shortcuts")}</span>
                   </>
                 ) : (
                   t("지구본에서 나라를 누르면 국가 정보가 열립니다", "Tap a country on the globe to see its details")

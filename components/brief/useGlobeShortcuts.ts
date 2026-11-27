@@ -1,5 +1,5 @@
 "use client";
-// 둘러보기 단축키: 스페이스바 = 회전 멈춤/시작, S·E·F·C = 위성·지진·비행기·분쟁 지역 켜기/끄기, +/− = 확대·축소, ? = 단축키 안내.
+// 둘러보기 단축키: 스페이스바 = 회전 멈춤/시작, S·E·F·C = 위성·지진·비행기·분쟁 지역 켜기/끄기, +/− = 확대·축소, / (또는 ?) = 단축키 안내.
 // 단축키로는 회전이 멈추지 않는다(멈춤은 지구본 마우스 왼쪽 클릭·한 손가락 끌기만, useAutoRotate).
 import { useEffect, useRef } from "react";
 import type { LayerId } from "./useGlobeLayers";
@@ -55,7 +55,8 @@ export function useGlobeShortcuts(active: boolean, handlers: GlobeShortcutHandle
         h.onZoom(ZOOM_IN.includes(e.code) ? "in" : "out");
         return;
       }
-      if (e.key === "?" || (e.code === "Slash" && e.shiftKey)) {
+      // `/` (Shift 없이) 또는 `?` — 같은 글쇠라 한글 입력 상태에서도 code로 비교
+      if (e.code === "Slash" || e.key === "?" || e.key === "/") {
         e.preventDefault();
         if (!e.repeat) h.onHelp();
         return;

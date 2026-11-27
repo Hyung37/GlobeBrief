@@ -3,29 +3,15 @@ import {
   acdYearOf,
   clusterEvents,
   CONFLICT_EVENT_DAYS,
+  DEATH_TIERS,
   gwToIso2,
-  parseAcdWars,
+  isMappable,
+  parseCountryYear,
   parseGedEvents,
-  warCountries,
-  type WarConflict,
+  tierOf,
+  type ConflictEvent,
 } from "@/lib/layers/conflicts";
 
-/** UCDP/PRIO Armed Conflict Dataset 26.1 한 줄 (설명서의 칸 이름 그대로) */
-const acd = (o: Partial<Record<string, unknown>>) => ({
-  conflict_id: 1,
-  location: "Russia, Ukraine",
-  side_a: "Government of Russia (Soviet Union)",
-  side_a_2nd: "",
-  side_b: "Government of Ukraine",
-  side_b_2nd: "",
-  incompatibility: 1,
-  territory_name: "",
-  year: 2025,
-  intensity_level: 2,
-  type_of_conflict: 2,
-  gwno_loc: "365, 369",
-  ...o,
-});
 const envelope = (rows: unknown[]) => ({ TotalCount: rows.length, TotalPages: 1, PreviousPageUrl: "", NextPageUrl: "", Result: rows });
 
 describe("Gleditsch–Ward 번호 → 나라 코드", () => {
@@ -63,50 +49,58 @@ describe("판 번호 → 자료 연도", () => {
   });
 });
 
-describe("전쟁 고르기 (UCDP 기준: intensity_level 2 = 한 해 전투 사망 1,000명 이상)", () => {
-  it("그 해의 전쟁만, 작은 분쟁(1)과 다른 해는 뺀다", () => {
-    const res = parseAcdWars(
+describe("사망자 규모 단계 (GlobeBrief가 정한 구간: 25 · 100 · 1,000 · 10,000)", () => {
+  it("구간 경계", () => {
+    expect(DEATH_TIERS).toEqual([25, 100, 1000, 10000]);
+    expect([0, 24, 25, 99, 100, 999, 1000, 9999, 10000, 90345].map(tierOf)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+  });
+});
+
+/** UCDP Country-Year Dataset on Organized Violence 26.1 한 줄 (실제 응답의 칸 이름) */
+const cy = (o: Partial<Record<string, unknown>>) => ({
+  country: "Ukraine",
+  country_id: 369,
+  year: 2025,
+  sb_total_deaths_best: 90000,
+  ns_total_deaths_best: 0,
+  os_total_deaths_best: 345,
+  sb_dyad_names: "Government of Russia (Soviet Union) - Government of Ukraine",
+  ns_dyad_names: "NO_DYAD",
+  os_dyad_names: "Government of Russia (Soviet Union) - Civilians",
+  ...o,
+});
+
+describe("나라별 연간 폭력 (국가 분쟁 + 무장 단체끼리 + 민간인 대상, 모두 합쳐 단계)", () => {
+  it("세 종류 사망자를 합쳐 단계를 정하고, 25명 미만 나라는 칠하지 않는다", () => {
+    const res = parseCountryYear(
       envelope([
-        acd({ conflict_id: 1 }),
-        acd({ conflict_id: 2, location: "Sudan", side_a: "Government of Sudan", side_b: "RSF", type_of_conflict: 3, gwno_loc: "625", incompatibility: 2 }),
-        acd({ conflict_id: 3, location: "Colombia", gwno_loc: "100", intensity_level: 1 }),
-        acd({ conflict_id: 4, year: 2024 }),
+        cy({}),
+        cy({ country: "Mexico", country_id: 70, sb_total_deaths_best: 0, ns_total_deaths_best: "7800", os_total_deaths_best: 104, sb_dyad_names: "NO_DYAD", ns_dyad_names: "CJNG - Sinaloa Cartel; CJNG - Carteles Unidos", os_dyad_names: "CJNG - Civilians" }),
+        cy({ country: "Ghana", country_id: 452, sb_total_deaths_best: 0, ns_total_deaths_best: 98, os_total_deaths_best: 0 }),
+        cy({ country: "Peru", country_id: 135, sb_total_deaths_best: 3, ns_total_deaths_best: 10, os_total_deaths_best: 0 }), // 13명 → 빠짐
+        cy({ year: 2024 }), // 다른 해 → 빠짐
       ]),
       2025,
     );
-    expect(res.wars.map((w) => w.id)).toEqual([1, 2]);
-    expect(res.wars[0]).toMatchObject({ countries: ["RU", "UA"], type: "interstate", sideA: "Government of Russia (Soviet Union)", sideB: "Government of Ukraine" });
-    expect(res.wars[1]).toMatchObject({ countries: ["SD"], type: "intrastate" });
+    expect(res.countries.map((c) => [c.code, c.tier])).toEqual([
+      ["UA", 4],
+      ["MX", 3],
+      ["GH", 1],
+    ]);
+    expect(res.countries[0].deaths).toEqual({ state: 90000, nonstate: 0, onesided: 345, total: 90345 });
+    expect(res.countries[1].names).toEqual({ state: [], nonstate: ["CJNG - Sinaloa Cartel", "CJNG - Carteles Unidos"], onesided: ["CJNG - Civilians"] });
     expect(res.unmapped).toEqual([]);
   });
-  it("숫자가 글자로 와도 읽고, 영토 분쟁이면 영토 이름을 붙인다", () => {
-    const res = parseAcdWars(envelope([acd({ conflict_id: "7", year: "2025", intensity_level: "2", gwno_loc: "750", location: "India", territory_name: "Kashmir", type_of_conflict: "4" })]), 2025);
-    expect(res.wars[0]).toMatchObject({ id: 7, countries: ["IN"], territory: "Kashmir", type: "internationalized" });
-  });
   it("모르는 나라 번호는 칠하지 않고 따로 알린다", () => {
-    const res = parseAcdWars(envelope([acd({ gwno_loc: "365, 1" })]), 2025);
-    expect(res.wars[0].countries).toEqual(["RU"]);
-    expect(res.unmapped).toEqual([1]);
+    expect(parseCountryYear(envelope([cy({ country_id: 1 })]), 2025)).toEqual({ countries: [], unmapped: [1] });
   });
-  it("모양이 다르면 오류 (빈 결과로 감추지 않음)", () => {
-    expect(() => parseAcdWars({ data: [] }, 2025)).toThrow();
-    expect(() => parseAcdWars(envelope([{ conflict_id: 1 }]), 2025)).toThrow();
+  it("모양이 다르면 오류 (빈 지도로 감추지 않음)", () => {
+    expect(() => parseCountryYear({ data: [] }, 2025)).toThrow();
+    expect(() => parseCountryYear(envelope([{ country: "x" }]), 2025)).toThrow();
   });
 });
 
-describe("나라별 전쟁 목록", () => {
-  it("한 나라가 여러 전쟁에 걸리면 모두 모은다", () => {
-    const wars: WarConflict[] = [
-      { id: 1, location: "Russia, Ukraine", territory: null, sideA: "a", sideB: "b", type: "interstate", countries: ["RU", "UA"] },
-      { id: 2, location: "Ukraine", territory: null, sideA: "c", sideB: "d", type: "intrastate", countries: ["UA"] },
-    ];
-    const m = warCountries(wars);
-    expect(m.get("UA")).toEqual([1, 2]);
-    expect(m.get("RU")).toEqual([1]);
-  });
-});
-
-/** GED(후보판) 사건 한 줄 (API 문서 예시의 칸 이름 그대로) */
+/** GED(후보판) 사건 한 줄 (실제 응답의 칸 이름) */
 const ged = (o: Partial<Record<string, unknown>>) => ({
   id: 100,
   type_of_violence: 1,
@@ -119,48 +113,63 @@ const ged = (o: Partial<Record<string, unknown>>) => ({
   date_start: "2026-10-01",
   date_end: "2026-10-02",
   best: 12,
+  where_prec: 1,
   ...o,
 });
 
-describe("최근 전투 지점 (GED 후보판)", () => {
+describe("최근 사건 (GED 후보판) — 세 종류 모두", () => {
   const today = new Date("2026-11-26T00:00:00Z");
-  it(`국가가 관련된 전투(type 1) 중 전쟁인 분쟁만, 최근 ${CONFLICT_EVENT_DAYS}일만`, () => {
+  it(`종류(국가 분쟁·무장 단체끼리·민간인 대상)를 붙이고, 최근 ${CONFLICT_EVENT_DAYS}일만`, () => {
     const res = parseGedEvents(
       envelope([
         ged({ id: 1 }),
-        ged({ id: 2, type_of_violence: 2 }), // 비국가 집단끼리
-        ged({ id: 3, conflict_new_id: 99 }), // 전쟁 아님
+        ged({ id: 2, type_of_violence: 2, conflict_name: "CJNG - Sinaloa Cartel" }),
+        ged({ id: 3, type_of_violence: "3" }),
         ged({ id: 4, date_end: "2026-05-01" }), // 오래됨
-        ged({ id: 5, latitude: "47.1", longitude: "37.5", best: "3" }),
+        ged({ id: 5, type_of_violence: 9 }), // 모르는 종류
+        ged({ id: 6, latitude: "47.1", longitude: "37.5", best: "3" }),
       ]),
-      new Set([1]),
       today,
     );
-    expect(res.map((e) => e.id)).toEqual([1, 5]);
-    expect(res[1]).toMatchObject({ lat: 47.1, lng: 37.5, deaths: 3 });
+    expect(res.map((e) => [e.id, e.violence])).toEqual([
+      [1, "state"],
+      [2, "nonstate"],
+      [3, "onesided"],
+      [6, "state"],
+    ]);
+    expect(res[3]).toMatchObject({ lat: 47.1, lng: 37.5, deaths: 3, wherePrec: 1 });
   });
   it("좌표가 없거나 이상한 사건은 뺀다", () => {
-    const res = parseGedEvents(envelope([ged({ latitude: null }), ged({ longitude: 400 })]), new Set([1]), today);
-    expect(res).toEqual([]);
+    expect(parseGedEvents(envelope([ged({ latitude: null }), ged({ longitude: 400 })]), today)).toEqual([]);
+  });
+  it("위치가 나라 단위로만 알려진 사건(where_prec 6 이상)은 지도에 점으로 그리지 않는다 (나라 한가운데에 큰 점이 찍혀 오해를 부름)", () => {
+    // 실제 26.0.10판: "Russia - Ukraine" 10월 한 달을 나라 단위로 묶은 사망 5,640명 기록이 있었다
+    const evs = parseGedEvents(
+      envelope([ged({ id: 1, where_prec: 1 }), ged({ id: 2, where_prec: "5" }), ged({ id: 3, where_prec: 6, best: 5640 }), ged({ id: 4, where_prec: 7 }), ged({ id: 5, where_prec: null })]),
+      today,
+    );
+    expect(evs.map(isMappable)).toEqual([true, true, false, false, false]);
   });
   it("모양이 다르면 오류", () => {
-    expect(() => parseGedEvents({ Result: "x" }, new Set([1]), today)).toThrow();
+    expect(() => parseGedEvents({ Result: "x" }, today)).toThrow();
   });
 });
 
-describe("지점 묶기 (화면에 수천 개를 그리지 않게 1° 칸으로)", () => {
-  it("같은 칸의 사건을 합치고 사망자·마지막 날짜를 모은다", () => {
+describe("지점 묶기 (1° 칸 × 종류별 — 종류마다 색이 달라 따로 묶는다)", () => {
+  const ev = (o: Partial<ConflictEvent>): ConflictEvent => ({ id: 1, conflictId: 1, conflictName: "Russia - Ukraine", lat: 48.2, lng: 37.1, deaths: 5, date: "2026-10-01", wherePrec: 1, violence: "state", ...o });
+  it("같은 칸·같은 종류를 합치고 사망자·마지막 날짜를 모은다. 사망자가 많은 곳이 먼저", () => {
     const pts = clusterEvents([
-      { id: 1, conflictId: 1, conflictName: "Russia - Ukraine", lat: 48.2, lng: 37.1, deaths: 5, date: "2026-10-01" },
-      { id: 2, conflictId: 1, conflictName: "Russia - Ukraine", lat: 48.7, lng: 37.9, deaths: 7, date: "2026-10-09" },
-      { id: 3, conflictId: 2, conflictName: "Sudan - RSF", lat: 13.1, lng: 25.3, deaths: 40, date: "2026-09-20" },
+      ev({ id: 1 }),
+      ev({ id: 2, lat: 48.7, lng: 37.9, deaths: 7, date: "2026-10-09" }),
+      ev({ id: 3, lat: 48.5, lng: 37.5, deaths: 2, violence: "onesided", conflictName: "Government of Russia - Civilians" }),
+      ev({ id: 4, conflictName: "Sudan - RSF", lat: 13.1, lng: 25.3, deaths: 40, date: "2026-09-20" }),
     ]);
-    expect(pts).toHaveLength(2);
-    const ua = pts.find((p) => p.conflictNames.includes("Russia - Ukraine"))!;
+    expect(pts).toHaveLength(3);
+    const ua = pts.find((p) => p.violence === "state" && p.conflictNames.includes("Russia - Ukraine") && p.lat > 40)!;
     expect(ua).toMatchObject({ events: 2, deaths: 12, lastDate: "2026-10-09" });
     expect(ua.lat).toBeCloseTo(48.45);
     expect(ua.lng).toBeCloseTo(37.5);
-    // 사망자가 많은 곳이 먼저
+    expect(pts.find((p) => p.violence === "onesided")).toMatchObject({ events: 1, deaths: 2 });
     expect(pts[0].deaths).toBe(40);
   });
 });

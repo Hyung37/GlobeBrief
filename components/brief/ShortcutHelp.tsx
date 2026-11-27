@@ -1,5 +1,5 @@
 "use client";
-// 둘러보기 단축키 안내 (? 키 또는 ⌨ 버튼). 키보드가 있는 넓은 화면에서만 버튼을 보인다.
+// 둘러보기 단축키 안내 (/ 키(또는 ?) 또는 ⌨ 버튼). 키보드가 있는 넓은 화면에서만 버튼을 보인다.
 import { useEffect, useRef } from "react";
 import { useApp } from "@/components/providers/AppProvider";
 
@@ -12,15 +12,15 @@ export function ShortcutHelpButton({ onClick }: { onClick(): void }) {
       type="button"
       onClick={onClick}
       aria-label={t("단축키 보기", "Keyboard shortcuts")}
-      aria-keyshortcuts="Shift+Slash"
-      title={t("단축키 보기 (?)", "Keyboard shortcuts (?)")}
+      aria-keyshortcuts="Slash"
+      title={t("단축키 보기 (/)", "Keyboard shortcuts (/)")}
       className="hidden h-10 items-center gap-1.5 rounded-full bg-space/60 px-3.5 text-sm font-semibold text-white ring-1 ring-white/20 backdrop-blur-md hover:bg-white/15 md:flex"
     >
       <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <rect x="2.5" y="6" width="19" height="12" rx="2" />
         <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
       </svg>
-      ?
+      /
     </button>
   );
 }
@@ -53,9 +53,9 @@ export function ShortcutHelp({ open, onClose, flights, conflicts = false }: { op
     [["S"], t("위성 켜기 / 끄기", "Satellites on / off")],
     [["E"], t("지진 켜기 / 끄기", "Earthquakes on / off")],
     ...(flights ? ([[["F"], t("비행기 켜기 / 끄기", "Flights on / off")]] as [string[], string][]) : []),
-    ...(conflicts ? ([[["C"], t("분쟁 지역 켜기 / 끄기", "Conflict zones on / off")]] as [string[], string][]) : []),
+    ...(conflicts ? ([[["C"], t("분쟁·폭력 켜기 / 끄기", "Conflict & violence on / off")]] as [string[], string][]) : []),
     [["+", "−"], t("확대 / 축소", "Zoom in / out")],
-    [["?"], t("이 안내 열기", "Open this list")],
+    [["/"], t("이 안내 열기 (? 도 됨)", "Open this list (? also works)")],
     [["Esc"], t("닫기 · 둘러보기 끝내기", "Close · exit explore")],
   ];
   return (

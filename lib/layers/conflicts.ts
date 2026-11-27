@@ -1,8 +1,8 @@
-// 분쟁 지역 레이어: UCDP 자료 해석 (서버·화면 공용, 외부 호출 없음).
-// "전쟁" 기준은 서비스가 정하지 않고 UCDP를 그대로 따른다 (2026-11-26 결정):
-//   UCDP/PRIO Armed Conflict Dataset의 intensity_level 2 = "War: at least 1,000 battle-related deaths in a given year"
-//   (국가가 한쪽 이상 당사자인 무력 분쟁, 설명서 v26.1 §2.1·변수표). 나라는 gwno_loc(Gleditsch–Ward 번호, 쉼표로 여러 개)로 칠한다.
-// 최근 전투 지점은 UCDP GED 후보판(월간) 중 같은 분쟁(conflict_new_id)의 국가 관련 전투(type_of_violence 1)만.
+// 분쟁·폭력 레이어: UCDP 자료 해석 (서버·화면 공용, 외부 호출 없음). 2026-11-27 기준 변경:
+//  - 나라 색 = 그 해(UCDP 연간 자료) 조직적 폭력 사망자 합계의 단계. 분류·사망자 추정은 UCDP, 단계 구간(25·100·1,000·10,000)은 GlobeBrief가 정함.
+//    자료: UCDP Country-Year Dataset on Organized Violence(organizedviolencecy) — 국가 분쟁(sb)·무장 단체끼리(ns)·민간인 대상(os) 사망자(best).
+//  - 점 = 최근 90일 사건(UCDP GED 후보판), 세 종류 모두. 종류마다 색이 다르다. 위치가 나라 단위로만 알려진 사건은 점으로 그리지 않는다.
+// 나라는 Gleditsch–Ward 번호(country_id)로 칠한다.
 
 /**
  * Gleditsch–Ward 나라 번호 → ISO 3166-1 alpha-2. UCDP/PRIO 설명서 v26.1 부록 1(1946년 이후 나라 목록) 기준.
@@ -32,7 +32,7 @@ const GW_ISO2: Record<number, string> = {
 
 export const gwToIso2 = (gw: number): string | null => GW_ISO2[gw] ?? null;
 
-/** 최근 전투 지점을 보여 주는 기간(일) */
+/** 최근 사건을 보여 주는 기간(일) */
 export const CONFLICT_EVENT_DAYS = 90;
 /** 지점을 묶는 칸 크기(도) — 수천 건을 화면에 그대로 그리지 않게 */
 export const CLUSTER_DEG = 1;
@@ -44,21 +44,15 @@ export function acdYearOf(version: string): number {
   return 2000 + Number(m[1]) - 1;
 }
 
-export type ConflictType = "extrasystemic" | "interstate" | "intrastate" | "internationalized";
-const TYPES: Record<number, ConflictType> = { 1: "extrasystemic", 2: "interstate", 3: "intrastate", 4: "internationalized" };
+/** UCDP의 조직적 폭력 세 종류: 국가가 낀 분쟁(state-based) · 무장 단체끼리(non-state) · 민간인 대상(one-sided) */
+export type ViolenceType = "state" | "nonstate" | "onesided";
+export const VIOLENCE_TYPES: ViolenceType[] = ["state", "nonstate", "onesided"];
+const TYPE_BY_CODE: Record<number, ViolenceType> = { 1: "state", 2: "nonstate", 3: "onesided" };
 
-export interface WarConflict {
-  id: number;
-  /** 정부가 다투는 나라 이름 (UCDP 원문, 영어) */
-  location: string;
-  /** 영토 분쟁이면 그 영토 이름 */
-  territory: string | null;
-  sideA: string;
-  sideB: string;
-  type: ConflictType;
-  /** 칠할 나라 (ISO alpha-2) */
-  countries: string[];
-}
+/** 사망자 규모 단계의 아래 경계 (GlobeBrief가 정한 구간). 1단계 25~99 · 2단계 100~999 · 3단계 1,000~9,999 · 4단계 10,000 이상 */
+export const DEATH_TIERS = [25, 100, 1000, 10000] as const;
+export type DeathTier = 0 | 1 | 2 | 3 | 4;
+export const tierOf = (deaths: number): DeathTier => DEATH_TIERS.filter((t) => deaths >= t).length as DeathTier;
 
 /** UCDP API 응답 껍데기: { TotalCount, TotalPages, Result: [...] } */
 export function resultRows(body: unknown): Record<string, unknown>[] {
@@ -73,81 +67,109 @@ const num = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null ? "" : String(v));
+/** "A - B; C - D" → ["A - B", "C - D"] ("NO_DYAD"는 없음) */
+const dyads = (v: unknown): string[] =>
+  str(v)
+    .split(";")
+    .map((x) => x.trim())
+    .filter((x) => x && x !== "NO_DYAD");
 
-/** 그 해(`year`)의 전쟁만 고른다. 지도에 없는 나라 번호는 `unmapped`로 알린다 (지어내지 않음) */
-export function parseAcdWars(body: unknown, year: number): { wars: WarConflict[]; unmapped: number[] } {
-  const wars: WarConflict[] = [];
-  const unmapped = new Set<number>();
-  for (const r of resultRows(body)) {
-    const id = num(r.conflict_id);
-    const y = num(r.year);
-    const intensity = num(r.intensity_level);
-    if (id === null || y === null || intensity === null || typeof r.gwno_loc === "undefined")
-      throw new Error("UCDP 분쟁 자료 형식이 아닙니다 (conflict_id·year·intensity_level·gwno_loc)");
-    if (y !== year || intensity !== 2) continue;
-    const countries: string[] = [];
-    for (const part of str(r.gwno_loc).split(",")) {
-      const gw = num(part.trim());
-      if (gw === null) continue;
-      const iso = gwToIso2(gw);
-      if (!iso) unmapped.add(gw);
-      else if (!countries.includes(iso)) countries.push(iso);
-    }
-    wars.push({
-      id,
-      location: str(r.location),
-      territory: str(r.territory_name) || null,
-      sideA: str(r.side_a),
-      sideB: str(r.side_b),
-      type: TYPES[num(r.type_of_conflict) ?? 0] ?? "intrastate",
-      countries,
-    });
-  }
-  return { wars, unmapped: [...unmapped].sort((a, b) => a - b) };
+export interface CountryViolence {
+  /** ISO alpha-2 */
+  code: string;
+  tier: DeathTier;
+  /** UCDP 최선 추정 사망자(best) — 종류별과 합계 */
+  deaths: Record<ViolenceType, number> & { total: number };
+  /** 그 해 분쟁 이름 (UCDP 원문, 영어) */
+  names: Record<ViolenceType, string[]>;
 }
 
-/** 나라 → 그 나라에 걸린 전쟁 번호들 */
-export function warCountries(wars: WarConflict[]): Map<string, number[]> {
-  const m = new Map<string, number[]>();
-  for (const w of wars) for (const c of w.countries) m.set(c, [...(m.get(c) ?? []), w.id]);
-  return m;
+/** 그 해(`year`) 나라별 조직적 폭력. 1단계(25명) 이상만, 사망자가 많은 나라부터. 지도에 없는 나라 번호는 `unmapped`로 알린다 */
+export function parseCountryYear(body: unknown, year: number): { countries: CountryViolence[]; unmapped: number[] } {
+  const countries: CountryViolence[] = [];
+  const unmapped = new Set<number>();
+  for (const r of resultRows(body)) {
+    const gw = num(r.country_id);
+    const y = num(r.year);
+    if (gw === null || y === null || !("sb_total_deaths_best" in r))
+      throw new Error("UCDP 나라별 폭력 자료 형식이 아닙니다 (country_id·year·sb_total_deaths_best)");
+    if (y !== year) continue;
+    const deaths = {
+      state: Math.max(0, num(r.sb_total_deaths_best) ?? 0),
+      nonstate: Math.max(0, num(r.ns_total_deaths_best) ?? 0),
+      onesided: Math.max(0, num(r.os_total_deaths_best) ?? 0),
+    };
+    const total = deaths.state + deaths.nonstate + deaths.onesided;
+    const tier = tierOf(total);
+    if (!tier) continue;
+    const code = gwToIso2(gw);
+    if (!code) {
+      unmapped.add(gw);
+      continue;
+    }
+    countries.push({
+      code,
+      tier,
+      deaths: { ...deaths, total },
+      names: { state: dyads(r.sb_dyad_names), nonstate: dyads(r.ns_dyad_names), onesided: dyads(r.os_dyad_names) },
+    });
+  }
+  countries.sort((a, b) => b.deaths.total - a.deaths.total);
+  return { countries, unmapped: [...unmapped].sort((a, b) => a - b) };
 }
 
 export interface ConflictEvent {
   id: number;
   conflictId: number;
   conflictName: string;
+  violence: ViolenceType;
   lat: number;
   lng: number;
   /** UCDP 최선 추정 사망자 수(best) */
   deaths: number;
   /** 사건이 끝난 날 (YYYY-MM-DD) */
   date: string;
+  /** 위치 정확도 (UCDP where_prec: 1 정확 … 5 넓은 지역, 6 나라 단위, 7 공해·영공). 모르면 null */
+  wherePrec: number | null;
 }
 
+/** 지도에 점으로 그릴 만큼 위치가 알려진 사건 (나라 단위 이상은 나라 한가운데 큰 점이 되어 오해를 부른다) */
+export const MAX_MAPPABLE_WHERE_PREC = 5;
+export const isMappable = (e: Pick<ConflictEvent, "wherePrec">) => e.wherePrec !== null && e.wherePrec <= MAX_MAPPABLE_WHERE_PREC;
+
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
-/** 최근 전투 지점의 시작 날짜 (오늘에서 CONFLICT_EVENT_DAYS일 전) */
+/** 최근 사건의 시작 날짜 (오늘에서 CONFLICT_EVENT_DAYS일 전) */
 export const eventsFrom = (today: Date) => isoDay(new Date(today.getTime() - CONFLICT_EVENT_DAYS * 86400_000));
 
-/** GED 사건 중 전쟁(`warIds`)의 국가 관련 전투(type 1)만, 최근 기간만, 좌표가 맞는 것만 */
-export function parseGedEvents(body: unknown, warIds: Set<number>, today: Date): ConflictEvent[] {
+/** GED 사건 중 세 종류(1·2·3), 최근 기간만, 좌표가 맞는 것만 */
+export function parseGedEvents(body: unknown, today: Date): ConflictEvent[] {
   const from = eventsFrom(today);
   const out: ConflictEvent[] = [];
   for (const r of resultRows(body)) {
-    if (num(r.type_of_violence) !== 1) continue;
-    const conflictId = num(r.conflict_new_id);
-    if (conflictId === null || !warIds.has(conflictId)) continue;
+    const violence = TYPE_BY_CODE[num(r.type_of_violence) ?? 0];
+    if (!violence) continue;
     const date = str(r.date_end);
     if (!/^\d{4}-\d{2}-\d{2}/.test(date) || date.slice(0, 10) < from) continue;
     const lat = num(r.latitude);
     const lng = num(r.longitude);
     if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
-    out.push({ id: num(r.id) ?? 0, conflictId, conflictName: str(r.conflict_name), lat, lng, deaths: Math.max(0, num(r.best) ?? 0), date: date.slice(0, 10) });
+    out.push({
+      id: num(r.id) ?? 0,
+      conflictId: num(r.conflict_new_id) ?? 0,
+      conflictName: str(r.conflict_name),
+      violence,
+      lat,
+      lng,
+      deaths: Math.max(0, num(r.best) ?? 0),
+      date: date.slice(0, 10),
+      wherePrec: num(r.where_prec),
+    });
   }
   return out;
 }
 
 export interface ConflictPoint {
+  violence: ViolenceType;
   lat: number;
   lng: number;
   events: number;
@@ -156,13 +178,13 @@ export interface ConflictPoint {
   conflictNames: string[];
 }
 
-/** 같은 칸(CLUSTER_DEG)의 사건을 합친다. 위치는 사건들의 평균. 사망자가 많은 곳부터 */
+/** 같은 칸(CLUSTER_DEG)·같은 종류의 사건을 합친다. 위치는 사건들의 평균. 사망자가 많은 곳부터 */
 export function clusterEvents(events: ConflictEvent[]): ConflictPoint[] {
   const cells = new Map<string, { latSum: number; lngSum: number; p: ConflictPoint }>();
   for (const e of events) {
-    const key = `${Math.floor(e.lat / CLUSTER_DEG)}:${Math.floor(e.lng / CLUSTER_DEG)}`;
+    const key = `${e.violence}:${Math.floor(e.lat / CLUSTER_DEG)}:${Math.floor(e.lng / CLUSTER_DEG)}`;
     let c = cells.get(key);
-    if (!c) cells.set(key, (c = { latSum: 0, lngSum: 0, p: { lat: 0, lng: 0, events: 0, deaths: 0, lastDate: e.date, conflictNames: [] } }));
+    if (!c) cells.set(key, (c = { latSum: 0, lngSum: 0, p: { violence: e.violence, lat: 0, lng: 0, events: 0, deaths: 0, lastDate: e.date, conflictNames: [] } }));
     c.latSum += e.lat;
     c.lngSum += e.lng;
     c.p.events += 1;

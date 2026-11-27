@@ -270,6 +270,26 @@ test.describe("globe explore mode (2026-11-16)", () => {
     expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
   });
 
+  test("explore: '자세히 보기' on the selected country's label opens its card even when the label sits over that country", async ({ page }) => {
+    test.slow();
+    // 러시아처럼 큰 나라는 말풍선이 그 나라 땅 위에 뜬다 — 말풍선을 누른 것이 지구본의 "같은 나라 다시 누름(선택 해제)"으로 새면 안 된다
+    await page.goto("/?country=RU");
+    await enter(page).click();
+    await page.keyboard.press("Space"); // 회전 멈춤 (말풍선이 움직이지 않게)
+    const label = page.locator("button[data-code=RU]");
+    await label.waitFor({ state: "visible", timeout: 30_000 });
+    await page.waitForTimeout(3000); // 카메라 이동이 끝날 때까지
+    // 사람처럼: 말풍선 위에 마우스를 잠시 올려 둔 뒤 누른다 (지구본이 마우스 아래 나라를 기록할 시간)
+    const box = (await label.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+    await page.waitForTimeout(2000);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(exit(page)).toHaveCount(0); // 둘러보기를 나와
+    await expect(page).toHaveURL(/country=RU/); // 선택은 그대로
+    await expect(card(page, "러시아")).toBeVisible(); // 국가 카드가 열린다
+  });
+
   test("auto-rotate: starts on entering; only a left click on the globe stops it; no idle resume; on/off toggle", async ({ page }) => {
     await page.clock.install();
     await page.goto("/?country=");
@@ -372,15 +392,18 @@ test.describe("globe explore mode (2026-11-16)", () => {
     await expect(section).toHaveAttribute("data-auto-rotate", "off");
   });
 
-  test("shortcut help (?) lists the keys; Esc closes only the help; +/- zoom keys keep rotating", async ({ page }) => {
+  test("shortcut help (/ or ?) lists the keys; Esc closes only the help; +/- zoom keys keep rotating", async ({ page }) => {
     await page.goto("/?country=");
     await enter(page).click();
     const section = globe(page);
     await expect(section).toHaveAttribute("data-auto-rotate", "on");
-    await page.keyboard.press("Shift+Slash");
+    await page.keyboard.press("Slash"); // Shift 없이 /
     const help = page.getByRole("dialog", { name: "단축키" });
     await expect(help).toBeVisible();
-    for (const k of ["스페이스바", "S", "E", "+", "?", "Esc"]) await expect(help.getByText(k, { exact: true })).toBeVisible();
+    for (const k of ["스페이스바", "S", "E", "+", "/", "Esc"]) await expect(help.getByText(k, { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Shift+Slash"); // ? 로도 열린다
+    await expect(help).toBeVisible();
     await page.keyboard.press("Escape"); // 안내만 닫힘
     await expect(help).toHaveCount(0);
     await expect(exit(page)).toBeVisible(); // 둘러보기는 그대로
@@ -444,9 +467,9 @@ test.describe("globe explore mode (2026-11-16)", () => {
     const section = globe(page);
     await page.getByRole("button", { name: "지구본 레이어" }).click();
     const panel = page.getByRole("group", { name: "지구본 레이어" });
-    const box = panel.getByRole("checkbox", { name: /분쟁 지역/ });
+    const box = panel.getByRole("checkbox", { name: /분쟁·폭력/ });
     await expect(box).toHaveAttribute("aria-keyshortcuts", "C");
-    await expect(panel.getByText(/UCDP 기준 전쟁/)).toBeVisible(); // 기준을 화면에 적는다
+    await expect(panel.getByText(/나라 색 = 한 해 사망자 규모/)).toBeVisible(); // 기준을 화면에 적는다
     await page.keyboard.press("c");
     await expect(box).toBeChecked();
     const status = page.getByRole("status", { name: "레이어 상태" });

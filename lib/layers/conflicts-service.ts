@@ -1,20 +1,23 @@
 import "server-only";
-// 분쟁 지역 레이어: UCDP API를 서버에서 불러 12시간 캐시한다 (모든 회원이 나눠 씀 — 하루 5,000회 한도와 무관하게 몇 번만 부른다).
+// 분쟁·폭력 레이어: UCDP API를 서버에서 불러 12시간 캐시한다 (모든 회원이 나눠 씀 — 하루 5,000회 한도와 무관하게 몇 번만 부른다).
 // 토큰(UCDP_ACCESS_TOKEN)은 서버에만 둔다. 토큰이 없거나 실패하면 그대로 알린다(가짜 값 없음).
-// 자료: UCDP/PRIO Armed Conflict Dataset(연간) + UCDP GED 후보판(월간). 라이선스 CC BY 4.0 — 화면·출처 화면에 출처를 적는다.
+// 자료: UCDP Country-Year Dataset on Organized Violence(연간, 나라 색) + UCDP GED 후보판(월간, 최근 사건 점).
+// 라이선스 CC BY 4.0 — 화면·출처 화면에 출처를 적는다.
 import { ApiError } from "../api/http";
 import { cached, shared } from "./cache";
 import {
   acdYearOf,
   clusterEvents,
   eventsFrom,
-  parseAcdWars,
+  isMappable,
+  parseCountryYear,
   parseGedEvents,
   resultRows,
-  warCountries,
+  VIOLENCE_TYPES,
   type ConflictEvent,
   type ConflictPoint,
-  type WarConflict,
+  type CountryViolence,
+  type ViolenceType,
 } from "./conflicts";
 import { offline, offlineError, UA } from "./service";
 
@@ -37,21 +40,25 @@ const token = () => process.env.UCDP_ACCESS_TOKEN?.trim() || null;
 
 export interface ConflictsResponse {
   source: "UCDP";
-  /** 전쟁 목록 (UCDP 원문 이름, 영어) */
-  wars: WarConflict[];
-  /** 나라 → 걸린 전쟁 번호 */
-  countries: { code: string; wars: number[] }[];
   /** 연간 자료 판과 연도 (예: 26.1, 2025) */
-  acd: { version: string; year: number };
-  /** 최근 전투 지점 (1° 칸으로 묶음) */
+  version: string;
+  year: number;
+  /** 그 해 조직적 폭력 사망 25명 이상인 나라 (단계·종류별 사망자·분쟁 이름) */
+  countries: CountryViolence[];
+  /** 최근 사건 지점 (1° 칸 × 종류로 묶음) */
   points: ConflictPoint[];
   events: {
     versions: string[];
     /** 보여 주는 기간: from(오늘-90일) ~ 받은 자료의 마지막 날 */
     from: string;
     to: string | null;
+    /** 받은 사건 수·사망자 합계 (UCDP 최선 추정치) — 전체와 종류별 */
     count: number;
-    /** 최근 사건 자료를 못 받았으면 이유 (전쟁 나라 칠하기는 그대로 보여 준다) */
+    deaths: number;
+    byType: Record<ViolenceType, { count: number; deaths: number }>;
+    /** 위치가 나라 단위로만 알려져 점으로 그리지 않은 사건 (세기는 하되 감추지 않고 알린다) */
+    countryLevel: { count: number; deaths: number };
+    /** 최근 사건 자료를 못 받았으면 이유 (나라 칠하기는 그대로 보여 준다) */
     error: string | null;
   };
   /** 지도에 칠할 수 없는 나라 번호 (감추지 않고 알린다) */
@@ -71,49 +78,51 @@ async function ucdp(resource: string, version: string, params: Record<string, st
   return res.json();
 }
 
-/** 모든 쪽을 차례로 받는다 (TotalPages 기준, 최대 MAX_PAGES) */
+/**
+ * 모든 쪽을 차례로 받는다 (TotalPages 기준, 최대 MAX_PAGES).
+ * UCDP 쪽 번호는 **0부터** 시작한다 (2026-11-27 실제 응답으로 확인: page=0이 첫 쪽, page=1은 두 번째 쪽 — 한 쪽짜리 자료면 비어 있음).
+ */
 async function allRows(resource: string, version: string, params: Record<string, string>): Promise<Record<string, unknown>[]> {
-  const first = await ucdp(resource, version, params, 1);
+  const first = await ucdp(resource, version, params, 0);
   const rows = [...resultRows(first)];
   const total = Math.min(Number((first as { TotalPages?: unknown }).TotalPages) || 1, MAX_PAGES);
-  for (let page = 2; page <= total; page++) rows.push(...resultRows(await ucdp(resource, version, params, page)));
+  for (let page = 1; page < total; page++) rows.push(...resultRows(await ucdp(resource, version, params, page)));
   return rows;
 }
 
-/** 연간 분쟁 자료의 전쟁 목록 — 모든 서버가 함께 쓰는 캐시(12시간) */
-const loadWars = shared(`layers:conflicts:wars:v1:${acdVersion()}`, 12 * 3600, async () => {
+/** 나라별 연간 폭력 — 모든 서버가 함께 쓰는 캐시(12시간). 판(v3)은 응답 모양이 바뀔 때 올린다 */
+const loadCountries = shared(`layers:conflicts:countries:v3:${acdVersion()}`, 12 * 3600, async () => {
   const version = acdVersion();
   const year = acdYearOf(version);
   try {
-    const { wars, unmapped } = parseAcdWars({ Result: await allRows("ucdpprioconflict", version, { Year: String(year) }) }, year);
-    return { version, year, wars, unmapped };
+    const { countries, unmapped } = parseCountryYear({ Result: await allRows("organizedviolencecy", version, { Year: String(year) }) }, year);
+    return { version, year, countries, unmapped };
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    throw new ApiError(502, "UPSTREAM_ERROR", `UCDP 분쟁 자료를 받지 못했습니다 (${e instanceof Error ? e.message : e})`, true);
+    throw new ApiError(502, "UPSTREAM_ERROR", `UCDP 나라별 폭력 자료를 받지 못했습니다 (${e instanceof Error ? e.message : e})`, true);
   }
 });
 
-/** 최근 전투 사건 — 따로 캐시해서, 이것만 실패해도 전쟁 나라 칠하기는 캐시된 값으로 보여 준다 (실패는 저장되지 않음) */
-const loadEvents = shared(`layers:conflicts:events:v1:${acdVersion()}:${candidateVersions().join(",")}`, 12 * 3600, async () => {
-  const { wars } = await loadWars();
+/** 최근 사건(세 종류) — 따로 캐시해서, 이것만 실패해도 나라 칠하기는 보여 준다 (실패는 저장되지 않음) */
+const loadEvents = shared(`layers:conflicts:events:v3:${candidateVersions().join(",")}`, 12 * 3600, async () => {
   const today = new Date();
   const from = eventsFrom(today);
-  const warIds = new Set(wars.map((w) => w.id));
   let events: ConflictEvent[] = [];
-  if (warIds.size)
-    for (const v of candidateVersions()) {
-      const rows = await allRows("gedevents", v, { TypeOfViolence: "1", StartDate: from });
-      events.push(...parseGedEvents({ Result: rows }, warIds, today));
-    }
+  for (const v of candidateVersions()) {
+    const rows = await allRows("gedevents", v, { StartDate: from });
+    events.push(...parseGedEvents({ Result: rows }, today));
+  }
   // 분기판과 월간판이 겹치면 같은 사건이 두 번 올 수 있다
   const seen = new Set<number>();
   events = events.filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)));
   return { from, events };
 });
 
+const sum = (list: ConflictEvent[]) => ({ count: list.length, deaths: list.reduce((s, e) => s + e.deaths, 0) });
+
 // 서버 메모리는 짧게(10분): 자료는 공유 캐시에 있고, 최근 사건 실패가 한 서버에 오래 남지 않게
 const loadConflicts = cached<ConflictsResponse>(10 * 60_000, 10 * 60_000, async () => {
-  const { version, year, wars, unmapped } = await loadWars();
+  const { version, year, countries, unmapped } = await loadCountries();
   const versions = candidateVersions();
   let events: ConflictEvent[] = [];
   let from = eventsFrom(new Date());
@@ -124,13 +133,14 @@ const loadConflicts = cached<ConflictsResponse>(10 * 60_000, 10 * 60_000, async 
     eventsError = e instanceof Error ? e.message : String(e);
   }
   const to = events.reduce<string | null>((m, e) => (m === null || e.date > m ? e.date : m), null);
+  const byType = Object.fromEntries(VIOLENCE_TYPES.map((t) => [t, sum(events.filter((e) => e.violence === t))])) as ConflictsResponse["events"]["byType"];
   return {
     source: "UCDP",
-    wars,
-    countries: [...warCountries(wars)].map(([code, ids]) => ({ code, wars: ids })),
-    acd: { version, year },
-    points: clusterEvents(events),
-    events: { versions, from, to, count: events.length, error: eventsError },
+    version,
+    year,
+    countries,
+    points: clusterEvents(events.filter(isMappable)),
+    events: { versions, from, to, ...sum(events), byType, countryLevel: sum(events.filter((e) => !isMappable(e))), error: eventsError },
     unmapped,
     fetchedAt: new Date().toISOString(),
   };

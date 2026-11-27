@@ -9,6 +9,7 @@ import { LAYER_KEYS } from "./useGlobeShortcuts";
 import type { EarthquakesResponse, SatellitesResponse } from "@/lib/layers/service";
 import type { FlightsResponse } from "@/lib/layers/flights-service";
 import type { ConflictsResponse } from "@/lib/layers/conflicts-service";
+import { TIER_LABEL, TIER_STYLE, VIOLENCE_COLOR, VIOLENCE_LABEL } from "./conflictStyle";
 import { DAMAGE_MMI } from "@/lib/layers/earthquakes";
 import { satelliteGroupLabel, satelliteLabel } from "@/lib/layers/satellites";
 import { PUBLIC_DATA_MODE } from "@/lib/public-config";
@@ -52,10 +53,10 @@ const LAYERS: { id: LayerId; title: [string, string]; detail: [string, string]; 
   },
   {
     id: "conflicts",
-    title: ["분쟁 지역 (전쟁)", "Conflict zones (wars)"],
+    title: ["분쟁·폭력", "Conflict & violence"],
     detail: [
-      "UCDP 기준 전쟁(한 해 전투 사망 1,000명 이상) 국가 · 최근 90일 전투 지점",
-      "Countries at war by the UCDP standard (1,000+ battle deaths a year) · battle sites in the last 90 days",
+      "UCDP · 나라 색 = 한 해 사망자 규모 · 점 = 최근 90일 사건(종류별 색)",
+      "UCDP · country color = deaths in a year · dots = events in the last 90 days (colored by type)",
     ],
     icon: "⚔",
   },
@@ -198,7 +199,7 @@ export function LayerStatus({
   satellites: LayerState<SatellitesResponse>;
   flights: LayerState<FlightsResponse>;
   flightsAllowed: boolean;
-  /** 분쟁 지역 (회원 둘러보기만) */
+  /** 분쟁·폭력 (회원 둘러보기만) */
   conflicts?: LayerState<ConflictsResponse>;
 }) {
   const { t, lang } = useApp();
@@ -310,7 +311,7 @@ export function LayerStatus({
   );
 }
 
-/** 분쟁 지역: 기준·자료 시점을 꼭 같이 보여 준다 (서비스가 판단한 것이 아니라 UCDP 기준) */
+/** 분쟁·폭력: 기준·자료 시점·범례를 꼭 같이 보여 준다 (분류·사망자는 UCDP, 색 단계 구간만 GlobeBrief) */
 function ConflictStatus({ state }: { state: LayerState<ConflictsResponse> }) {
   const { t, lang } = useApp();
   const locale = localeOf(lang);
@@ -322,33 +323,64 @@ function ConflictStatus({ state }: { state: LayerState<ConflictsResponse> }) {
       </Line>
     );
   if (!d) return <Line tone="muted">{t("분쟁 자료 불러오는 중…", "Loading conflict data…")}</Line>;
-  const deaths = d.points.reduce((s, p) => s + p.deaths, 0).toLocaleString(locale);
+  const deaths = d.events.deaths.toLocaleString(locale);
+  const rough = d.events.countryLevel;
+  const tiers = [1, 2, 3, 4] as const;
+  const count = (tier: number) => d.countries.filter((c) => c.tier === tier).length;
   return (
-    <div>
+    <div className="space-y-1">
       <Line>
         {t(
-          `⚔ 전쟁 ${d.wars.length}건 · 나라 ${d.countries.length}곳 · UCDP/PRIO ${d.acd.version} (${d.acd.year}년 기준)`,
-          `⚔ ${d.wars.length} wars · ${d.countries.length} countries · UCDP/PRIO ${d.acd.version} (as of ${d.acd.year})`,
+          `⚔ ${d.year}년 조직적 폭력 사망 25명 이상 나라 ${d.countries.length}곳 · UCDP ${d.version}`,
+          `⚔ ${d.countries.length} countries with 25+ deaths in organized violence in ${d.year} · UCDP ${d.version}`,
         )}
       </Line>
+      {/* 나라 색 범례: 단계 구간은 GlobeBrief가 정함, 사망자 추정은 UCDP */}
+      <ul aria-label={t("나라 색 범례", "Country color legend")} className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-white/85">
+        {tiers.map((tier) => (
+          <li key={tier} className="flex items-center gap-1">
+            <span aria-hidden className="inline-block h-2.5 w-3.5 rounded-sm" style={{ background: TIER_STYLE[tier].swatch }} />
+            {t(...TIER_LABEL[tier])} ({count(tier)})
+          </li>
+        ))}
+      </ul>
       {d.events.error ? (
         <Line tone="bad">
-          {t("최근 전투 지점을 불러오지 못함", "Couldn't load recent battle sites")} — {d.events.error}
+          {t("최근 사건 지점을 불러오지 못함", "Couldn't load recent event sites")} — {d.events.error}
         </Line>
       ) : (
-        <Line>
-          {d.events.to
-            ? t(
-                `🟠 최근 전투 ${d.events.count.toLocaleString(locale)}건(사망 약 ${deaths}명) · ${d.events.from} ~ ${d.events.to} · UCDP GED 후보판`,
-                `🟠 ${d.events.count.toLocaleString(locale)} recent battles (about ${deaths} deaths) · ${d.events.from} – ${d.events.to} · UCDP GED Candidate`,
-              )
-            : t(`🟠 ${d.events.from} 이후 받은 전투 기록 없음 · UCDP GED 후보판`, `🟠 No battle records since ${d.events.from} · UCDP GED Candidate`)}
+        <>
+          <Line>
+            {d.events.to
+              ? t(
+                  `최근 사건 ${d.events.count.toLocaleString(locale)}건(사망 약 ${deaths}명) · ${d.events.from} ~ ${d.events.to} · UCDP GED 후보판`,
+                  `${d.events.count.toLocaleString(locale)} recent events (about ${deaths} deaths) · ${d.events.from} – ${d.events.to} · UCDP GED Candidate`,
+                )
+              : t(`${d.events.from} 이후 받은 사건 기록 없음 · UCDP GED 후보판`, `No event records since ${d.events.from} · UCDP GED Candidate`)}
+          </Line>
+          {/* 점 색 범례: 종류는 UCDP 분류 */}
+          <ul aria-label={t("점 색 범례", "Dot color legend")} className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-white/85">
+            {(["state", "nonstate", "onesided"] as const).map((k) => (
+              <li key={k} className="flex items-center gap-1">
+                <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: VIOLENCE_COLOR[k] }} />
+                {t(...VIOLENCE_LABEL[k])} {d.events.byType[k].count.toLocaleString(locale)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {!d.events.error && rough.count > 0 && (
+        <Line tone="muted">
+          {t(
+            `위치가 나라 단위로만 알려진 ${rough.count.toLocaleString(locale)}건(사망 약 ${rough.deaths.toLocaleString(locale)}명)은 점으로 그리지 않음`,
+            `${rough.count.toLocaleString(locale)} events known only at country level (about ${rough.deaths.toLocaleString(locale)} deaths) are not drawn as dots`,
+          )}
         </Line>
       )}
       <Line tone="muted">
         {t(
-          "빨간 나라 = UCDP 기준 전쟁(국가가 당사자인 분쟁, 한 해 전투 사망 1,000명 이상) · 서비스가 고르지 않고 자료를 그대로 표시 · 사망자는 UCDP 추정치 · 나라에 마우스를 올리면 분쟁 이름(UCDP 원문)",
-          "Red country = war by the UCDP standard (state-based conflict, 1,000+ battle deaths a year) · shown as recorded, not chosen by us · deaths are UCDP estimates · hover a country for the conflict name (UCDP original)",
+          "분쟁 종류·사망자는 UCDP 분류·추정치를 그대로 표시(나라를 고르지 않음), 색 단계 구간(25·100·1,000·10,000명)만 GlobeBrief가 정함 · 나라에 마우스를 올리면 종류별 사망자와 분쟁 이름(UCDP 원문)",
+          "Violence types and deaths are UCDP classifications and estimates shown as recorded (we don't pick countries); only the color bands (25 · 100 · 1,000 · 10,000) are set by GlobeBrief · hover a country for deaths by type and conflict names (UCDP original)",
         )}
       </Line>
       {d.unmapped.length > 0 && (
@@ -395,7 +427,10 @@ export function LayerPickCard({ pick, onClose }: { pick: LayerPick; onClose(): v
           </div>
         ) : pick.kind === "conflict" ? (
           <div>
-            <p className="text-xs font-semibold text-orange-300">{t("전투 지점 · UCDP GED 후보판", "Battle site · UCDP GED Candidate")}</p>
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-white/85">
+              <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: VIOLENCE_COLOR[pick.point.violence] }} />
+              {t(...VIOLENCE_LABEL[pick.point.violence])} · {t("UCDP GED 후보판", "UCDP GED Candidate")}
+            </p>
             <p className="mt-0.5 text-base font-bold">{pick.point.conflictNames.join(" / ") || t("분쟁 이름 없음", "Unnamed conflict")}</p>
             <p className="mt-1 text-sm text-white/85">
               {t(

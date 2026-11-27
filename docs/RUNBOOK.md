@@ -55,13 +55,13 @@ Secrets: `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALPHA_VANTAGE
 - 주의: 아이디만 알면 누구나 3번 틀려 남의 계정을 잠글 수 있다(결정된 정책). 잠김 문의가 잦으면 알려 줄 것.
 - 관리자 자신의 비밀번호는 설정 화면에서 바꾼다(관리자 화면에서 자기 계정은 재설정 불가).
 
-## 5-2. 분쟁 지역 레이어 (UCDP)
+## 5-2. 분쟁·폭력 레이어 (UCDP)
 
-둘러보기의 "분쟁 지역 (전쟁)" 레이어(회원 전용). 기준은 UCDP를 그대로 따른다: UCDP/PRIO Armed Conflict Dataset의 `intensity_level` 2(한 해 전투 사망 1,000명 이상)인 분쟁의 `gwno_loc` 나라를 칠하고, UCDP GED 후보판에서 그 분쟁의 국가 관련 전투(type 1) 최근 90일을 점으로 찍는다. 코드 `lib/layers/conflicts.ts`(해석)·`conflicts-service.ts`(호출, 12시간 캐시).
+둘러보기의 "분쟁·폭력" 레이어(회원 전용, 2026-11-27 변경). **나라 색** = UCDP Country-Year Dataset on Organized Violence(`organizedviolencecy`)의 그 해 사망자(국가 분쟁 `sb` + 무장 단체끼리 `ns` + 민간인 대상 `os`, best) 합계 단계 — 25~99 · 100~999 · 1,000~9,999 · 10,000 이상(구간은 GlobeBrief가 정함, 25명 미만은 칠하지 않음). **점** = UCDP GED 후보판의 최근 90일 사건, 세 종류 모두, 종류별 색(국가 분쟁 흰색 · 무장 단체끼리 보라 · 민간인 대상 하늘색), 크기 = 사망자. 위치가 나라 단위(`where_prec` 6 이상)인 사건은 점으로 그리지 않고 상태 칸에 따로 알린다. UCDP 쪽 번호는 0부터. 코드 `lib/layers/conflicts.ts`(해석)·`conflicts-service.ts`(호출, 12시간 공유 캐시)·`components/brief/conflictStyle.ts`(색).
 
 1. **토큰**: UCDP API 관리자에게 이메일로 신청(용도 설명, 답변 3~5 영업일, https://ucdp.uu.se/apidocs/). 받은 값을 `.env.local`·배포 환경의 `UCDP_ACCESS_TOKEN`에만 넣는다(서버 전용, 채팅·문서·GitHub 금지). 없으면 레이어에 "토큰이 설정되지 않았습니다"가 뜬다.
 2. **판 번호 갱신**: 판 번호를 꼭 붙여 부르는 API라 새 판이 나와도 저절로 바뀌지 않는다. apidocs 화면에서 최신 판을 확인해
-   - 연간(매년 봄 무렵): `UCDP_ACD_VERSION` (예: 26.1 → 27.1). 자료 연도는 판 번호에서 계산(26.1 → 2025).
+   - 연간(매년 여름 무렵): `UCDP_ACD_VERSION` (예: 26.1 → 27.1) — 나라별 연간 폭력 자료의 판. 자료 연도는 판 번호에서 계산(26.1 → 2025).
    - 후보판(매달): `UCDP_CANDIDATE_VERSIONS`에 최근 90일을 덮는 판을 쉼표로 (예: 분기판 `26.01.26.09` + 월간판 `26.0.10`). 화면에 받은 자료의 마지막 날짜가 표시된다.
    - 바꾼 뒤 서버를 다시 시작/배포 (캐시 12시간).
 3. **호출 수**: 12시간마다 연간 1번 + 후보판 쪽 수만큼(쪽당 1,000건). 하루 한도 5,000번(오류 포함)에 한참 못 미친다.
