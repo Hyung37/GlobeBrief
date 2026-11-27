@@ -98,7 +98,12 @@ export function StockDetail({ id }: { id: string }) {
   const { t, lang, errorText } = useApp();
   const [days, setDays] = useState<20 | 60>(60);
   const { state, reload } = useApi<Quote>(`/api/quotes/item?id=${encodeURIComponent(id)}&days=${days}`);
-  const q = state.status === "ok" ? state.data.data : null;
+  const fresh = state.status === "ok" ? state.data.data : null;
+  // 기간을 바꾸는 동안에는 직전 결과를 그대로 보여 준다 (차트·기간 버튼·포커스 유지). 다른 종목 것은 쓰지 않는다
+  const [kept, setKept] = useState<Quote | null>(null);
+  if (fresh && fresh !== kept) setKept(fresh);
+  const q = fresh ?? (state.status === "loading" && kept?.id === id ? kept : null);
+  const switching = !fresh && !!q;
   const country = q?.country ?? (id.startsWith("US:") ? "US" : "KR");
   const cName = countryName(country, lang);
   const title = q ? (q.kind === "stock" ? stockTitle(q, q.code, lang) : quoteLabel(q, lang)) : id.split(":").at(-1);
@@ -185,7 +190,8 @@ export function StockDetail({ id }: { id: string }) {
             )}
             <div className="mt-6 flex items-center justify-between">
               <h2 className="text-lg font-extrabold">{t("가격 흐름", "Price trend")}</h2>
-              <div role="group" aria-label={t("기간", "Period")} className="flex rounded-full bg-soft p-1">
+              <div role="group" aria-label={t("기간", "Period")} aria-busy={switching} className="flex items-center rounded-full bg-soft p-1">
+                {switching && <span className="px-2 text-xs text-muted">{t("불러오는 중…", "Loading…")}</span>}
                 {RANGES.map((r) => (
                   <button
                     key={r.days}

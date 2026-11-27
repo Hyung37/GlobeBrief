@@ -119,7 +119,7 @@ export function LayerPickCard({ pick, onClose }: { pick: LayerPick; onClose(): v
       ) : pick.kind === "quake" ? (
         <QuakeCard pick={pick} />
       ) : pick.kind === "satellite" ? (
-        <SatelliteCard pick={pick} />
+        <SatelliteCard key={pick.satellite.norad} pick={pick} />
       ) : (
         <FlightCard pick={pick} />
       )}

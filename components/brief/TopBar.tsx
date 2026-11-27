@@ -216,7 +216,7 @@ function LangMenu() {
 
 /** 로그인 전: 로그인·회원가입 버튼 / 로그인 후: 아이디 첫 글자 + 메뉴 */
 function AccountMenu() {
-  const { t, lang, mode } = useApp();
+  const { t, lang, mode, errorText } = useApp();
   const acc = useAccount();
   const router = useRouter();
   const pathname = usePathname();
@@ -288,7 +288,12 @@ function AccountMenu() {
           <button
             onClick={async () => {
               setOpen(false);
-              await logout();
+              try {
+                await logout();
+              } catch (e) {
+                toast(errorText(e, "로그아웃하지 못했습니다", "Couldn't log out."));
+                return;
+              }
               toast(t("로그아웃했습니다", "Logged out"));
               router.refresh();
             }}

@@ -148,6 +148,9 @@ describe("최근 사건 (GED 후보판) — 세 종류 모두", () => {
   it("좌표가 없거나 이상한 사건은 뺀다", () => {
     expect(parseGedEvents(envelope([ged({ latitude: null }), ged({ longitude: 400 })]), today)).toEqual([]);
   });
+  it("사건 번호가 없는 줄은 뺀다 (번호로 겹침을 지우므로 — 예전엔 모두 0이 되어 하나만 남았다)", () => {
+    expect(parseGedEvents(envelope([ged({ id: null }), ged({ id: 7 })]), today).map((e) => e.id)).toEqual([7]);
+  });
   it("위치가 나라 단위로만 알려진 사건(where_prec 6 이상)은 지도에 점으로 그리지 않는다 (나라 한가운데에 큰 점이 찍혀 오해를 부름)", () => {
     // 실제 26.0.10판: "Russia - Ukraine" 10월 한 달을 나라 단위로 묶은 사망 5,640명 기록이 있었다
     const evs = parseGedEvents(

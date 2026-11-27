@@ -35,8 +35,11 @@ describe("관리자 비밀번호 재설정", () => {
     expect(parseAdminAction(id, { action: "reset_password", password: 1234 }).ok).toBe(false);
   });
   it("자기 계정은 설정 화면에서 바꾼다", () => {
-    expect(canAdminResetPassword("me", "me")).toMatchObject({ ok: false });
-    expect(canAdminResetPassword("me", "u1")).toEqual({ ok: true });
+    expect(canAdminResetPassword("me", { id: "me", role: "admin" })).toMatchObject({ ok: false });
+    expect(canAdminResetPassword("me", { id: "u1", role: "member" })).toEqual({ ok: true });
+  });
+  it("다른 관리자 계정은 재설정할 수 없다 (관리자가 다른 관리자 계정을 가져가지 못하게 — 지우기와 같은 규칙)", () => {
+    expect(canAdminResetPassword("me", { id: "a2", role: "admin" })).toMatchObject({ ok: false });
   });
 });
 

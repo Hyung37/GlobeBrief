@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Lang } from "@/lib/contracts/ai";
 import type { Preferences } from "@/lib/contracts/domain";
 import { PUBLIC_DATA_MODE } from "@/lib/public-config";
@@ -133,11 +133,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [personal, signedIn, tick]);
 
+  const prefsSeq = useRef(0);
   const setPrefs = useCallback(
     async (p: Partial<Preferences>) => {
+      const seq = ++prefsSeq.current;
       setPrefsState((cur) => ({ ...cur, ...p }));
       if (p.display_language) storeLang(p.display_language);
-      if (signedIn) setPrefsState(await personal.updatePreferences(p));
+      if (!signedIn) return;
+      const saved = await personal.updatePreferences(p);
+      // 그 사이 또 바꿨으면(KO→EN→KO를 빠르게) 늦게 온 이 응답으로 최신 선택을 덮지 않는다
+      if (seq === prefsSeq.current) setPrefsState(saved);
     },
     [personal, signedIn],
   );
@@ -146,6 +151,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+  const t = useMemo(() => translator(lang), [lang]);
+  const errorText = useCallback((e: unknown, ko: string, en: string) => errorTextFor(e, lang, { ko, en }), [lang]);
 
   const value = useMemo<AppState>(
     () => ({
@@ -157,10 +164,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       signedIn,
       unread,
       refreshUnread,
-      t: translator(lang),
-      errorText: (e, ko, en) => errorTextFor(e, lang, { ko, en }),
+      t,
+      errorText,
     }),
-    [mode, personal, lang, prefs.timezone, setPrefs, signedIn, unread, refreshUnread],
+    [mode, personal, lang, prefs.timezone, setPrefs, signedIn, unread, refreshUnread, t, errorText],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

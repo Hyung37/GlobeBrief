@@ -16,6 +16,7 @@ function NotificationsInner() {
     personal
       .listNotifications()
       .then((d) => {
+        setErr(null); // 다시 시도에 성공하면 오류 칸을 걷는다
         setData(d);
         refreshUnread();
       })
@@ -75,7 +76,7 @@ function NotificationsInner() {
               <div className="flex items-start justify-between gap-2">
                 <Link
                   href={`/news/${encodeURIComponent(n.article.id)}`}
-                  onClick={() => !n.read_at && personal.markRead(n.id).then(refreshUnread)}
+                  onClick={() => !n.read_at && personal.markRead(n.id).then(refreshUnread, () => {})}
                   className="font-semibold hover:text-accent"
                 >
                   {!n.read_at && <span className="mr-1 inline-block h-2 w-2 rounded-full bg-accent align-middle" aria-label={t("읽지 않음", "Unread")} />}
@@ -84,7 +85,12 @@ function NotificationsInner() {
                 {!n.read_at && (
                   <button
                     onClick={async () => {
-                      await personal.markRead(n.id);
+                      try {
+                        await personal.markRead(n.id);
+                      } catch (e) {
+                        setErr(e ?? new Error());
+                        return;
+                      }
                       load();
                     }}
                     className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-ink-2 ring-1 ring-line"

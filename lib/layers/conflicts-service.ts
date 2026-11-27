@@ -106,8 +106,13 @@ const loadCountries = shared(`layers:conflicts:countries:v3:${acdVersion()}`, 12
   }
 });
 
+const sum = (list: ConflictEvent[]) => ({ count: list.length, deaths: list.reduce((s, e) => s + e.deaths, 0) });
+
+/** 최근 사건을 화면에 쓸 모양으로 줄인 것 (사건 원본 수천 건을 그대로 저장하면 공유 캐시 한 칸 한도 2MB에 가까워진다) */
+type EventsSummary = Omit<ConflictsResponse["events"], "versions" | "error"> & { points: ConflictPoint[] };
+
 /** 최근 사건(세 종류) — 따로 캐시해서, 이것만 실패해도 나라 칠하기는 보여 준다 (실패는 저장되지 않음) */
-const loadEvents = shared(`layers:conflicts:events:v4:${candidateVersions().join(",")}`, 12 * 3600, async () => {
+const loadEvents = shared(`layers:conflicts:events:v5:${candidateVersions().join(",")}`, 12 * 3600, async (): Promise<EventsSummary> => {
   const today = new Date();
   const from = eventsFrom(today);
   let events: ConflictEvent[] = [];
@@ -118,35 +123,42 @@ const loadEvents = shared(`layers:conflicts:events:v4:${candidateVersions().join
   // 분기판과 월간판이 겹치면 같은 사건이 두 번 올 수 있다
   const seen = new Set<number>();
   events = events.filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)));
-  return { from, events };
+  return summarizeEvents(events, from);
 });
 
-const sum = (list: ConflictEvent[]) => ({ count: list.length, deaths: list.reduce((s, e) => s + e.deaths, 0) });
+function summarizeEvents(events: ConflictEvent[], from: string): EventsSummary {
+  return {
+    from,
+    to: events.reduce<string | null>((m, e) => (m === null || e.date > m ? e.date : m), null),
+    ...sum(events),
+    byType: Object.fromEntries(VIOLENCE_TYPES.map((t) => [t, sum(events.filter((e) => e.violence === t))])) as ConflictsResponse["events"]["byType"],
+    countryLevel: sum(events.filter((e) => !isMappable(e))),
+    byCountry: countEventsByCountry(events),
+    points: clusterEvents(events.filter(isMappable)),
+  };
+}
 
 // 서버 메모리는 짧게(10분): 자료는 공유 캐시에 있고, 최근 사건 실패가 한 서버에 오래 남지 않게
 const loadConflicts = cached<ConflictsResponse>(10 * 60_000, 10 * 60_000, async () => {
   const { version, year, countries, unmapped } = await loadCountries();
   const versions = candidateVersions();
-  let events: ConflictEvent[] = [];
-  let from = eventsFrom(new Date());
+  let summary: EventsSummary;
   let eventsError: string | null = null;
   try {
-    ({ events, from } = await loadEvents());
+    summary = await loadEvents();
   } catch (e) {
     eventsError = e instanceof Error ? e.message : String(e);
+    summary = summarizeEvents([], eventsFrom(new Date()));
   }
-  const to = events.reduce<string | null>((m, e) => (m === null || e.date > m ? e.date : m), null);
-  const byType = Object.fromEntries(VIOLENCE_TYPES.map((t) => [t, sum(events.filter((e) => e.violence === t))])) as ConflictsResponse["events"]["byType"];
+  const { points, byCountry, ...counts } = summary;
   return {
     source: "UCDP",
     version,
     year,
     countries,
-    points: clusterEvents(events.filter(isMappable)),
-    events: { versions, from, to, ...sum(events), byType, countryLevel: sum(events.filter((e) => !isMappable(e))),
-      error: eventsError,
-      byCountry: eventsError ? null : countEventsByCountry(events),
-    },
+    points,
+    // 못 받았으면 나라별 수는 null (0건과 구분)
+    events: { versions, ...counts, error: eventsError, byCountry: eventsError ? null : byCountry },
     unmapped,
     fetchedAt: new Date().toISOString(),
   };

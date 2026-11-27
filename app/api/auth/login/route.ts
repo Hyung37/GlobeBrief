@@ -35,7 +35,9 @@ export const POST = handler(async (req: Request) => {
     if (error.status === 429) throw new ApiError(429, "TOO_MANY_ATTEMPTS", "시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.", true);
     // 비밀번호가 틀린 경우(400)만 센다 — 인증 서비스 장애는 세지 않는다
     if (target && error.status === 400) {
-      const next = withLoginFailure(target.app_metadata, new Date().toISOString());
+      // 쓰기 직전에 다시 읽는다 (처음 읽은 값으로 쓰면 그 사이 관리자 승인·재설정을 되돌리고, 동시에 틀린 시도가 한 번으로 합쳐진다)
+      const fresh = (await admin.auth.admin.getUserById(target.id)).data.user?.app_metadata ?? target.app_metadata;
+      const next = withLoginFailure(fresh, new Date().toISOString());
       const saved = await admin.auth.admin.updateUserById(target.id, { app_metadata: next });
       if (saved.error) console.error("[login] failure count", saved.error.message);
       else if (loginLockOf(next).locked) throw locked();
@@ -44,7 +46,8 @@ export const POST = handler(async (req: Request) => {
   }
   const acc = await accountOf(sb);
   if (target && acc?.id === target.id && loginLockOf(target.app_metadata).failures > 0) {
-    const cleared = await admin.auth.admin.updateUserById(target.id, { app_metadata: withLoginReset(target.app_metadata) });
+    const fresh = (await admin.auth.admin.getUserById(target.id)).data.user?.app_metadata ?? target.app_metadata;
+    const cleared = await admin.auth.admin.updateUserById(target.id, { app_metadata: withLoginReset(fresh) });
     if (cleared.error) console.error("[login] reset count", cleared.error.message);
   }
   if (!acc || acc.status !== "approved") {

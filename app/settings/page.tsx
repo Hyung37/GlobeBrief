@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { ServiceStatus } from "@/lib/contracts/domain";
 import { apiFetch } from "@/lib/client/api";
 import { formatDateTime, LANG_LABEL } from "@/lib/client/format";
-import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { logout } from "@/lib/client/account";
 import { useApp } from "@/components/providers/AppProvider";
 import { StateBox } from "@/components/shared/ui";
 import { DeleteAccount } from "@/components/brief/DeleteAccount";
@@ -94,7 +94,8 @@ export default function SettingsPage() {
             <p className="text-xs text-muted">{t("이 기기에서 로그인을 끝냅니다. 관심 설정은 그대로 남습니다.", "Ends your session on this device. Your interest settings stay as they are.")}</p>
             <button
               onClick={async () => {
-                await getSupabaseBrowserClient().auth.signOut();
+                // 서버 로그아웃: 이 기기 세션만 끊고 로그인 유지 표시(gb_session)도 지운다
+                await logout().catch(() => {});
                 window.location.assign(new URL("/", window.location.origin));
               }}
               className="w-fit rounded-xl bg-white px-3.5 py-2 font-semibold ring-1 ring-line hover:bg-soft"

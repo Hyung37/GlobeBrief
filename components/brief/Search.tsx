@@ -93,7 +93,13 @@ export function SearchBox({ stocks, countries = false, placeholder, label, onPic
   // 처음 입력할 때 종목 목록을 받는다
   useEffect(() => {
     if (!stocks || !open || u) return;
-    loadUniverse().then(setU, (e: unknown) => setLoadError({ e }));
+    loadUniverse().then(
+      (v) => {
+        setLoadError(null);
+        setU(v);
+      },
+      (e: unknown) => setLoadError({ e }),
+    );
   }, [stocks, open, u]);
 
   useEffect(() => {

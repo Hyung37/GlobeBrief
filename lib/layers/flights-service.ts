@@ -58,7 +58,7 @@ class RateLimited extends ApiError {
 }
 
 const loadFlights = cached<FlightsResponse>(
-  () => refreshSec() * 1000,
+  60_000, // 메모리는 짧게 — 자료 나이는 공유 캐시가 정한다 (둘 다 refreshSec면 최대 2배 오래된 자료가 남았다)
   (e) => (e instanceof RateLimited ? e.waitSec * 1000 : 60_000),
   // 모든 서버가 같은 결과를 나눠 써서 OpenSky 크레딧이 서버 수만큼 늘지 않게 (한도 초과·오류는 저장되지 않음)
   shared("layers:flights:v1", () => refreshSec(), async () => {

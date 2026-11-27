@@ -38,7 +38,12 @@ function webglAvailable() {
 export function GuestHome() {
   const { t } = useApp();
   const [explore, setExplore] = useState(false);
-  const close = useCallback(() => setExplore(false), []);
+  const openBtn = useRef<HTMLButtonElement>(null);
+  // 둘러보기를 끝내면 키보드 초점을 들어갔던 버튼으로 돌려준다
+  const close = useCallback(() => {
+    setExplore(false);
+    requestAnimationFrame(() => openBtn.current?.focus());
+  }, []);
   return (
     <div className="mx-auto max-w-md space-y-4">
       <LoginForm />
@@ -52,7 +57,7 @@ export function GuestHome() {
             "Spin the globe in full screen to see satellites, earthquakes and country names. News, markets and watchlists are for approved members only.",
           )}
         </p>
-        <button onClick={() => setExplore(true)} className="mt-4 h-12 w-full rounded-xl bg-space text-sm font-bold text-white transition hover:bg-space/90">
+        <button ref={openBtn} type="button" onClick={() => setExplore(true)} className="mt-4 h-12 w-full rounded-xl bg-space text-sm font-bold text-white transition hover:bg-space/90">
           {t("🌏 지구본 둘러보기", "🌏 Explore the globe")}
         </button>
       </section>
@@ -97,7 +102,7 @@ function GuestExplore({ onExit }: { onExit(): void }) {
   // 단축키: 스페이스바 = 회전 멈춤/시작, S·E = 위성·지진(비행기는 회원 전용이라 없음), +/− = 확대·축소, ? = 안내 (회전은 멈추지 않음)
   const [help, setHelp] = useState(false);
   const closeHelp = useCallback(() => setHelp(false), []);
-  useGlobeShortcuts(true, {
+  useGlobeShortcuts(!help, {
     onRotate: () => (rotating ? pause() : play()),
     onLayer: (id) => toggle(id, !on[id]),
     layers: GUEST_LAYERS,

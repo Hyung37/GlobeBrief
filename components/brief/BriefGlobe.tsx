@@ -221,23 +221,30 @@ const polygonLabelFor = (lang: Lang, conflicts: GlobeConflicts | undefined) => {
 /** 말풍선과 지구본 영역 가장자리 사이 최소 여백(px) */
 const LABEL_EDGE = 8;
 
+// 카메라가 움직일 때마다(회전 중이면 매 프레임) 이름표마다 불린다: 위치를 먼저 다 읽고 나서 쓰고, 바뀐 것만 쓴다
+// (쓰고 읽기를 번갈아 하면 이름표마다 브라우저가 배치를 다시 계산한다)
 function labelVisibility(el: HTMLElement, visible: boolean) {
-  el.style.opacity = visible ? "1" : "0";
-  el.style.pointerEvents = "none";
   const b = el.querySelector("button");
-  if (!b) return;
-  b.style.pointerEvents = visible ? "auto" : "none";
-  if (!visible) return;
   // 나라가 화면 가장자리에 있으면 말풍선을 안쪽으로 밀어 잘리지 않게 한다 (점은 제자리, 좁은 휴대폰 화면에서 특히)
-  const area = el.closest<HTMLElement>("[data-globe-surface]")?.getBoundingClientRect();
-  if (!area) return;
-  const x = el.getBoundingClientRect().left; // 점(기준 위치)
-  const half = b.offsetWidth / 2;
-  const min = area.left + LABEL_EDGE + half;
-  const max = area.right - LABEL_EDGE - half;
-  const dx = max < min ? 0 : Math.min(Math.max(x, min), max) - x;
-  const next = `translate(calc(-50% + ${Math.round(dx)}px), -100%)`;
-  if (b.style.transform !== next) b.style.transform = next;
+  let transform: string | null = null;
+  if (b && visible) {
+    const area = el.closest<HTMLElement>("[data-globe-surface]")?.getBoundingClientRect();
+    if (area) {
+      const x = el.getBoundingClientRect().left; // 점(기준 위치)
+      const half = b.offsetWidth / 2;
+      const min = area.left + LABEL_EDGE + half;
+      const max = area.right - LABEL_EDGE - half;
+      const dx = max < min ? 0 : Math.min(Math.max(x, min), max) - x;
+      transform = `translate(calc(-50% + ${Math.round(dx)}px), -100%)`;
+    }
+  }
+  const opacity = visible ? "1" : "0";
+  if (el.style.opacity !== opacity) el.style.opacity = opacity;
+  if (el.style.pointerEvents !== "none") el.style.pointerEvents = "none";
+  if (!b) return;
+  const pe = visible ? "auto" : "none";
+  if (b.style.pointerEvents !== pe) b.style.pointerEvents = pe;
+  if (transform && b.style.transform !== transform) b.style.transform = transform;
 }
 
 const pointColor = (d: object) =>
@@ -477,7 +484,6 @@ export default function BriefGlobe({
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    const g = ref.current;
     alive.current = true;
     return () => {
       alive.current = false;
@@ -491,8 +497,13 @@ export default function BriefGlobe({
       material.map?.dispose();
       material.bumpMap?.dispose();
       material.specularMap?.dispose();
+      // 지구본은 크기를 잰 뒤에 그려져 처음에는 ref가 비어 있다 — 정리할 때 읽는다
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- 일부러 정리 시점의 지구본을 쓴다
+      const g = ref.current;
       g?.pauseAnimation();
-      g?.renderer().dispose();
+      const renderer = g?.renderer();
+      renderer?.dispose();
+      renderer?.forceContextLoss(); // 둘러보기를 여닫을 때 WebGL 컨텍스트가 쌓이지 않게
     };
   }, [material]);
 
@@ -828,7 +839,6 @@ export default function BriefGlobe({
           objectLat="lat"
           objectLng="lng"
           objectAltitude="alt"
-          objectFacesSurfaces={false}
           objectThreeObject={satelliteObject}
           objectLabel={satelliteLabelHtml}
           onObjectClick={onObjectClick}

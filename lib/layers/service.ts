@@ -50,7 +50,8 @@ async function damageZone(q: Quake): Promise<DamageZone | null> {
   return zone;
 }
 
-const loadEarthquakes = cached<EarthquakesResponse>(10 * 60_000, 2 * 60_000, shared("layers:earthquakes:v1", 10 * 60, async () => {
+// 메모리 층(cached)은 짧게: 공유 캐시(shared)가 자료 나이를 정하고, 메모리는 동시 요청 묶기·실패 뒤 쉬기만 한다
+const loadEarthquakes = cached<EarthquakesResponse>(60_000, 2 * 60_000, shared("layers:earthquakes:v1", 10 * 60, async () => {
   let body: unknown;
   try {
     body = JSON.parse(await fetchText(EARTHQUAKE_FEED.url));
@@ -109,7 +110,7 @@ export interface SatellitesResponse {
   errors: { group: string; message: string }[];
 }
 
-const loadSatellites = cached<SatellitesResponse>(2 * 3600_000, 5 * 60_000, shared("layers:satellites:v1", 2 * 3600, async () => {
+const loadSatellites = cached<SatellitesResponse>(60_000, 5 * 60_000, shared("layers:satellites:v1", 2 * 3600, async () => {
   const results = await Promise.allSettled(
     SATELLITE_QUERIES.map(async (q) => parseTle(await fetchText(`https://celestrak.org/NORAD/elements/gp.php?${q.query}&FORMAT=TLE`))),
   );

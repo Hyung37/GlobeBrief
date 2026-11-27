@@ -15,9 +15,9 @@ const isAuthCookie = (name: string) => /^sb-.+-auth-token(\.\d+)?$/.test(name);
  * 시연 모드는 그대로 통과.
  */
 export async function proxy(request: NextRequest) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (process.env.DATA_MODE !== "live" || !url || !key) return NextResponse.next();
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
+  if (process.env.DATA_MODE?.trim() !== "live" || !url || !key) return NextResponse.next();
 
   const path = request.nextUrl.pathname;
   const secret = sessionSecret();

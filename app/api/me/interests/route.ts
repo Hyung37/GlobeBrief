@@ -1,9 +1,11 @@
 import { ApiError, badRequest, handler, jsonBody, ok, personalRepo } from "@/lib/api/http";
+import { assertSameOriginJson } from "@/lib/auth/server";
 import { CreateInterestBody } from "@/lib/contracts/domain";
 
 export const GET = handler(async () => ok(await (await personalRepo()).listInterests(), {}, { personal: true }));
 
 export const POST = handler(async (req: Request) => {
+  assertSameOriginJson(req);
   const repo = await personalRepo();
   const body = CreateInterestBody.safeParse(await jsonBody(req));
   if (!body.success) badRequest("entity_id와 설정 값을 확인하세요.");

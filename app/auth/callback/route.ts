@@ -14,7 +14,12 @@ export async function GET(req: NextRequest) {
     else {
       // 이메일 확인 등으로 세션이 생겼으면 로그인 유지 표시도 (상태 유지는 고르지 않은 것으로 — 12시간)
       const acc = await accountOf(sb);
-      if (acc) await issueSessionMark({ remember: false, admin: acc.role === "admin" });
+      if (acc?.status === "approved") await issueSessionMark({ remember: false, admin: acc.role === "admin" });
+      else {
+        // 승인 전 계정은 로그인과 같게 세션을 남기지 않는다
+        await sb.auth.signOut({ scope: "local" }).catch(() => {});
+        dest.pathname = "/login";
+      }
     }
   }
   const res = NextResponse.redirect(dest);

@@ -33,7 +33,7 @@ export const POST = handler(async (req: Request, ctx: { params: Promise<{ id: st
   }
 
   if (a.action === "reset_password") {
-    const allowedReset = canAdminResetPassword(actor.id, a.id);
+    const allowedReset = canAdminResetPassword(actor.id, { id: a.id, role: toAdminRow(user).role });
     if (!allowedReset.ok) throw new ApiError(403, "FORBIDDEN", allowedReset.message);
     const bad = checkPassword(a.password, usernameFromEmail(user.email) ?? "");
     if (bad) throw new ApiError(400, "INVALID_INPUT", bad);

@@ -16,9 +16,16 @@ export function requireLiveMode() {
  * 상태를 바꾸는 요청은 같은 사이트에서 보낸 JSON만 받는다
  * (다른 사이트의 폼 전송·위조 요청 차단 — JSON Content-Type은 교차 출처에서 사전 확인이 필요하다).
  */
+const hostOf = (origin: string) => {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return null; // "null"(샌드박스 iframe 등)·이상한 값 → 다른 출처로 본다
+  }
+};
 export function assertSameOriginJson(req: Request) {
   const origin = req.headers.get("origin");
-  if (origin && new URL(origin).host !== req.headers.get("host")) throw new ApiError(403, "FORBIDDEN", "허용되지 않은 요청입니다.");
+  if (origin && hostOf(origin) !== req.headers.get("host")) throw new ApiError(403, "FORBIDDEN", "허용되지 않은 요청입니다.");
   if (!req.headers.get("content-type")?.startsWith("application/json")) throw new ApiError(415, "UNSUPPORTED", "JSON 요청만 받습니다.");
 }
 

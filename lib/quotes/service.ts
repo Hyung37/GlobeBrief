@@ -2,7 +2,7 @@ import "server-only";
 // 한국(KRX)·미국(Alpha Vantage) 일별 시세와 원/달러 환율을 한 모양(Quote)으로 돌려준다.
 // 실제 데이터만 쓴다 — 받지 못하면 error를 채우고, 가짜 값으로 메우지 않는다 (AGENTS.md 원칙 1).
 import { findLatest, history, listStocks, parseStock as parseKrxStock, INDEXES, KrxError } from "./krx.mjs";
-import { usLatest, usHistory, listUsSymbols, fxLatest, fxHistory, usageToday, AvError, KOREAN_NAMES, fetchDaily, setDailyFetcher } from "./us.mjs";
+import { usLatest, usHistory, listUsSymbols, isListedUsSymbol, fxLatest, fxHistory, usageToday, AvError, KOREAN_NAMES, fetchDaily, setDailyFetcher } from "./us.mjs";
 import type { QuoteDef, Quote, QuoteBar, UniverseItem } from "./types";
 import { shared } from "../layers/cache";
 
@@ -72,8 +72,10 @@ const errInfo = (e: unknown) =>
 
 type Row = { date: string; close: number | null; change?: number | null; changePct?: number | null; name?: string; [k: string]: unknown };
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const bar = (r: Row): QuoteBar => ({
-  date: r.date, close: r.close ?? 0, change: r.change ?? null, changePct: r.changePct ?? null,
+// 종가가 비어 있는 줄(KRX "-" 등)은 0으로 메우지 않고 뺀다 (가짜 값 금지)
+const hasClose = (r: Row): r is Row & { close: number } => num(r.close) !== null;
+const bar = (r: Row & { close: number }): QuoteBar => ({
+  date: r.date, close: r.close, change: r.change ?? null, changePct: r.changePct ?? null,
   open: num(r.open), high: num(r.high), low: num(r.low), volume: num(r.volume), value: num(r.value),
 });
 
@@ -83,7 +85,11 @@ export const HISTORY_DAYS = [20, 60] as const;
 async function load(def: QuoteDef, days: number): Promise<{ latest: Row & { warning?: unknown }; rows: Row[] }> {
   if (def.kind === "fx") return { latest: await fxLatest(avKey(), def.code), rows: await fxHistory(avKey(), def.code, days) };
   if (def.market === "US") {
-    const item = { code: def.code };
+    // 대표 지수(SPY·QQQ)는 남겨 둔 호출 몫을 쓸 수 있다. 개별 종목은 미국 상장 목록에 있어야 부른다(없는 심볼로 하루 한도를 쓰지 않게)
+    const priority = def.kind === "index";
+    if (!priority && (await isListedUsSymbol(def.code)) === false)
+      throw new AvError(`미국 상장 종목 목록에 없는 심볼입니다: ${def.code}`, { hint: "종목 검색에서 골라 주세요." });
+    const item = { code: def.code, priority };
     return { latest: await usLatest(avKey(), item), rows: await usHistory(avKey(), item, days) };
   }
   const item =
@@ -100,12 +106,13 @@ export async function getQuote(def: QuoteDef, days = 20): Promise<Quote> {
   try {
     const { latest, rows } = await load(def, days);
     const { warning, ...l } = latest;
+    if (!hasClose(l)) throw new Error(`최근 거래일(${l.date})의 종가가 비어 있습니다.`);
     return {
       ...def,
       name: (l.name as string | undefined) ?? null,
       alias: def.market === "US" ? ((KOREAN_NAMES as Record<string, string[]>)[def.code]?.[0] ?? null) : null,
       latest: { ...bar(l), open: num(l.open), high: num(l.high), low: num(l.low), volume: num(l.volume), marketCap: num(l.marketCap) },
-      history: rows.map(bar),
+      history: rows.filter(hasClose).map(bar),
       error: null,
       warning: warning ? errInfo(warning) : null,
     };

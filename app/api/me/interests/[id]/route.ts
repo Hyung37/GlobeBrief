@@ -1,9 +1,11 @@
 import { badRequest, handler, jsonBody, notFound, ok, personalRepo } from "@/lib/api/http";
+import { assertSameOriginJson } from "@/lib/auth/server";
 import { PatchInterestBody } from "@/lib/contracts/domain";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export const PATCH = handler(async (req: Request, ctx: Ctx) => {
+  assertSameOriginJson(req);
   const repo = await personalRepo();
   const { id } = await ctx.params;
   const body = PatchInterestBody.safeParse(await jsonBody(req));
@@ -14,7 +16,8 @@ export const PATCH = handler(async (req: Request, ctx: Ctx) => {
 });
 
 /** Idempotent: deleting an unknown or foreign id is a no-op (204). */
-export const DELETE = handler(async (_req: Request, ctx: Ctx) => {
+export const DELETE = handler(async (req: Request, ctx: Ctx) => {
+  assertSameOriginJson(req);
   const repo = await personalRepo();
   const { id } = await ctx.params;
   await repo.deleteInterest(id);

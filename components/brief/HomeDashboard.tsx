@@ -67,6 +67,9 @@ export function useOverview() {
   return { quotes, avUsage: data?.avUsage ?? null, error };
 }
 
+/** 시세가 있는 나라 (지구본에 넘기는 배열은 한 번만 만든다 — 렌더마다 새 배열이면 나라 다각형 층 전체를 다시 계산한다) */
+const SUPPORTED_COUNTRIES = [...MARKET_COUNTRIES];
+
 export function HomeDashboard() {
   const { t, lang } = useApp();
   const router = useRouter();
@@ -224,7 +227,7 @@ export function HomeDashboard() {
     else stop();
   };
   // 단축키: 스페이스바 = 회전 멈춤/시작, S·E·F = 위성·지진·비행기, +/− = 확대·축소, ? = 안내 (회전은 멈추지 않음)
-  useGlobeShortcuts(explore, {
+  useGlobeShortcuts(explore && !help, {
     onRotate: () => (rotating ? pause() : play()),
     onLayer: (id) => toggleLayer(id, !layers.on[id]),
     layers: flightsAllowed ? ["satellites", "earthquakes", "flights", "conflicts"] : ["satellites", "earthquakes", "conflicts"],
@@ -316,7 +319,7 @@ export function HomeDashboard() {
               checked && (
                 <BriefGlobe
                   selected={valid}
-                  supported={[...MARKET_COUNTRIES]}
+                  supported={SUPPORTED_COUNTRIES}
                   highlighted={me.countries}
                   labels={labels}
                   command={command}

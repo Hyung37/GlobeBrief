@@ -155,8 +155,11 @@ export function parseGedEvents(body: unknown, today: Date): ConflictEvent[] {
     const lat = num(r.latitude);
     const lng = num(r.longitude);
     if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+    // 사건 번호가 없으면 겹침 제거(번호 기준)를 할 수 없어 뺀다 (예전엔 모두 0이 되어 하나만 남았다)
+    const id = num(r.id);
+    if (id === null) continue;
     out.push({
-      id: num(r.id) ?? 0,
+      id,
       conflictId: num(r.conflict_new_id) ?? 0,
       conflictName: str(r.conflict_name),
       country: gwToIso2(num(r.country_id) ?? -1),
