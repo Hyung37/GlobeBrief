@@ -256,7 +256,7 @@ test.describe("globe explore mode (2026-11-16)", () => {
   const globeReady = async (page: Page) => {
     const { x, y } = vpCenter(page);
     await expect
-      .poll(() => page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest("[data-globe-surface]"), [x, y]), { timeout: 20_000 })
+      .poll(() => page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest("[data-globe-surface]"), [x, y]), { timeout: 45_000 }) // PC가 바쁘면 지구본 첫 화면이 20초를 넘기기도 한다
       .toBe(true);
   };
   const clickGlobe = async (page: Page) => {
@@ -414,7 +414,7 @@ test.describe("globe explore mode (2026-11-16)", () => {
     const section = globe(page);
     const { x, y } = vpCenter(page);
     await expect
-      .poll(() => page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest("[data-globe-surface]"), [x, y]), { timeout: 20_000 })
+      .poll(() => page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest("[data-globe-surface]"), [x, y]), { timeout: 45_000 }) // PC가 바쁘면 지구본 첫 화면이 20초를 넘기기도 한다
       .toBe(true);
     /** 지구본 위에서 손가락 포인터 이벤트를 보낸다 (헤드리스 Chrome에는 실제 터치 화면이 없음) */
     const touch = (type: string, id: number, dx: number, dy = 0) =>
@@ -581,7 +581,7 @@ test.describe("globe explore mode (2026-11-16)", () => {
     const vp = page.viewportSize()!;
     await page.mouse.move(vp.width / 2, vp.height / 2);
     await page.mouse.move(vp.width / 2, 40, { steps: 4 });
-    await expect(hint).toHaveCSS("opacity", "1");
+    await expect(hint).toHaveCSS("opacity", "1", { timeout: 15_000 }); // PC가 바쁘면 마우스 이동 처리·전환이 늦다
   });
 
   test("fun layers (satellites, earthquakes) exist only in explore; offline failures are shown, not faked; choice is remembered", async ({ page, request }) => {

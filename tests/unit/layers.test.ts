@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { displayAltitude, isKoreanSatellite, parseTle, satPosition, satelliteLabel, satelliteModel } from "@/lib/layers/satellites";
-import { circleRing, damageRadiusKm, epicenterSize, haversineKm, normalizeUsgs, quakeHalo, shakemapContourUrl } from "@/lib/layers/earthquakes";
+import { circleRing, damageRadiusKm, epicenterSize, haversineKm, normalizeUsgs, quakeHalo, rippleRadiusDeg, shakemapContourUrl } from "@/lib/layers/earthquakes";
 
 // CelesTrak에서 받은 실제 ISS 궤도 자료 (기준 시각 2026-11-15 21:58 UTC)
 const ISS_TLE = `ISS (ZARYA)
@@ -95,6 +95,16 @@ describe("위성: 3D 모형 종류", () => {
     expect(isKoreanSatellite("GEO-KOMPSAT-2B")).toBe(true);
     expect(isKoreanSatellite("ARIRANG-5 (KOMPSAT-5)")).toBe(true);
     expect(isKoreanSatellite("ISS (ZARYA)")).toBe(false);
+  });
+});
+
+describe("지진: 진앙에서 퍼지는 물결 (분쟁 점과 구분 — 2026-11-28)", () => {
+  it("규모가 클수록 넓게 퍼진다 (각도, M4.5 ≈ 1° … 상한 있음)", () => {
+    expect(rippleRadiusDeg(4.5)).toBeCloseTo(1, 5);
+    expect(rippleRadiusDeg(6)).toBeGreaterThan(rippleRadiusDeg(5));
+    expect(rippleRadiusDeg(7)).toBeGreaterThan(rippleRadiusDeg(6));
+    expect(rippleRadiusDeg(9.5)).toBe(rippleRadiusDeg(8.5)); // 상한
+    expect(rippleRadiusDeg(3)).toBe(rippleRadiusDeg(4.5)); // 하한
   });
 });
 

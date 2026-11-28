@@ -39,7 +39,7 @@ const LAYERS: { id: LayerId; title: [string, string]; detail: [string, string]; 
   {
     id: "earthquakes",
     title: ["지진 (최근 7일)", "Earthquakes (past 7 days)"],
-    detail: ["규모 4.5 이상 · 진앙과 피해 예상 범위 · USGS", "M4.5+ · epicenter and expected damage area · USGS"],
+    detail: ["규모 4.5 이상 · 진앙에서 퍼지는 물결 · 피해 예상 범위 · USGS", "M4.5+ · ripples from the epicenter · expected damage area · USGS"],
   },
   {
     id: "flights",
@@ -309,8 +309,8 @@ export function LayerStatus({
               {detail && (
               <Line tone="muted">
                 {t(
-                  `점 = 진앙(크기 = 규모) · 원 = 피해 예상 범위 ${quakes.data.items.filter((q) => q.damage).length}건 (USGS ShakeMap 진도 VI 이상, 약한 피해가 시작되는 세기)`,
-                  `Dot = epicenter (size = magnitude) · circle = expected damage area, ${quakes.data.items.filter((q) => q.damage).length} shown (USGS ShakeMap intensity VI+, where light damage begins)`,
+                  `물결·점 = 진앙(물결이 넓을수록 규모가 큼 — 분쟁 사건은 멈춘 점) · 원 = 피해 예상 범위 ${quakes.data.items.filter((q) => q.damage).length}건 (USGS ShakeMap 진도 VI 이상, 약한 피해가 시작되는 세기)`,
+                  `Ripples & dot = epicenter (wider ripples = larger magnitude; conflict events are still dots) · circle = expected damage area, ${quakes.data.items.filter((q) => q.damage).length} shown (USGS ShakeMap intensity VI+, where light damage begins)`,
                 )}
               </Line>
               )}

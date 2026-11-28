@@ -8,7 +8,7 @@ import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { NUMERIC_TO_ALPHA2, COUNTRY_BY_CODE } from "@/lib/countries";
 import { focusAltitude, homeAltitude } from "@/lib/globe/zoom";
 import { sharpDayTexture, webglRendererName } from "@/lib/globe/texture";
-import { circleRing, epicenterSize, quakeHalo, type QuakeWithZone } from "@/lib/layers/earthquakes";
+import { circleRing, epicenterSize, quakeHalo, rippleRadiusDeg, type QuakeWithZone } from "@/lib/layers/earthquakes";
 import { displayAltitude, isKoreanSatellite, satelliteLabel, satelliteModel, satPosition, type SatPosition } from "@/lib/layers/satellites";
 import { flightSummary, type Flight } from "@/lib/layers/flights";
 import type { ConflictPoint, CountryViolence } from "@/lib/layers/conflicts";
@@ -179,9 +179,14 @@ const CLOUD_OPACITY = 0.45;
  * 지표면 위 높이(지구 반지름 = 1). 국경 층이 높이 뜰수록 비스듬히 볼 때 지구 사진과 어긋나 보이므로(시차)
  * 땅에 바짝 붙인다. 선택한 나라는 구름이 보일 때만 구름(1.006) 바로 위로 올려 가리지 않게 하고,
  * 가까이 가서 구름이 걷히면 다시 땅에 붙인다(selectedLow).
- * 순서: 진앙 점 < 나라 < 선택한 나라(가까이) < 피해 범위 원 < 구름 < 선택한 나라(멀리)
+ * 순서(가까이): 나라 < 선택한 나라 < 피해 범위 원 < 점(진앙·분쟁 사건)
+ * 순서(멀리, 구름이 보일 때): 나라 < 피해 범위 원 < 구름 < 선택한 나라 < 점
+ * 점은 늘 맨 위 — 마우스는 위에 있는 것에 먼저 닿는다. 예전엔 점(0.0008)이 나라 면(0.0015) 아래에 깔려
+ * 나라 위의 지진·분쟁 점을 고를 수 없었다(바다 위만 됨, 2026-11-28)
  */
-const ALT = { epicenter: 0.0008, country: 0.0015, selectedLow: 0.002, zone: 0.0025, selected: 0.0068 };
+const ALT = { country: 0.0015, selectedLow: 0.002, zone: 0.0025, pointLow: 0.0032, selected: 0.0068, pointHigh: 0.0074 };
+/** 진앙 흰 테두리는 진앙 점보다 이만큼 낮게 (위에서 보면 빨간 점 둘레만 하얗게) */
+const HALO_BELOW = 0.0003;
 /** 카메라 높이별 구름 불투명도: 가까이 갈수록 걷어 선택한 나라가 잘 보이게 */
 const cloudOpacity = (cameraAlt: number) => Math.max(0, Math.min(CLOUD_OPACITY, (cameraAlt - 0.35) / 1.4));
 /** 다각형 면을 나누는 간격(도). 촘촘해야 낮게 붙인 면이 둥근 지구 표면 아래로 파고들지 않는다 (기본 5°) */
@@ -250,10 +255,17 @@ function labelVisibility(el: HTMLElement, visible: boolean) {
   if (transform && b.style.transform !== transform) b.style.transform = transform;
 }
 
+/** 물결 한 번이 끝까지 퍼지는 시간(초)과 다시 퍼지는 간격 */
+const RIPPLE_SEC = 1.8;
+const RIPPLE_REPEAT_MS = 900; // 퍼지는 시간보다 짧게 — 동심원이 두 겹씩 보인다
+/** 물결 색: 분쟁 나라의 빨간 칠 위에서도 보이게 밝게(피해 예상 지진은 흰색), 퍼질수록 옅어진다 */
+const rippleColor = (d: object) => {
+  const rgb = (d as QuakeWithZone).damage ? "255, 255, 255" : "254, 205, 211";
+  return (t: number) => `rgba(${rgb}, ${Math.pow(1 - t, 0.6).toFixed(3)})`; // 처음엔 또렷하게, 끝에서 천천히 옅어짐
+};
+
 const pointColor = (d: object) =>
   isHalo(d) ? "rgba(255, 255, 255, 0.92)" : isBattle(d) ? VIOLENCE_COLOR[d.violence] : (d as QuakeWithZone).damage ? "#ef4444" : "#f87171";
-/** 흰 테두리는 진앙 점보다 낮게(위에서 보면 빨간 점 둘레만 하얗게 보인다) */
-const pointAltitude = (d: object) => (isHalo(d) ? ALT.epicenter * 0.6 : ALT.epicenter);
 /** 사건 지점 크기: 사망자 수의 로그 (1명 ≈ 0.14, 1,000명 ≈ 0.38) */
 const battleSize = (deaths: number) => 0.12 + 0.085 * Math.log10(1 + deaths);
 
@@ -567,7 +579,20 @@ export default function BriefGlobe({
     },
     [selected, hot, sup, violence],
   );
-  const selectedAlt = cloudOpacity(povAlt) > 0.05 ? ALT.selected : ALT.selectedLow;
+  const far = cloudOpacity(povAlt) > 0.05; // 구름이 보일 만큼 멀리서 볼 때
+  const selectedAlt = far ? ALT.selected : ALT.selectedLow;
+  // 점(진앙·분쟁 사건)은 나라·선택한 나라·피해 범위 원보다 늘 위 (구름이 보일 때만 바뀐다 — 그때만 다시 계산)
+  const pointAlt = far ? ALT.pointHigh : ALT.pointLow;
+  const pointAltitude = useCallback((d: object) => (isHalo(d) ? pointAlt - HALO_BELOW : pointAlt), [pointAlt]);
+
+  // ── 지진 물결: 진앙에서 동심원이 주기적으로 퍼진다 (분쟁 사건은 멈춘 점 — 겹쳐도 구분되게, 2026-11-28) ──
+  // 물결은 지구본 라이브러리가 마우스 대상에서 빼므로(rings) 나라·점 고르기를 막지 않는다.
+  // 동작 줄이기 설정이면 물결 없이 점만. 가까이 갈수록 물결도 작게(화면을 덮지 않게)
+  const [reduceMotion] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const ripples = reduceMotion ? NO_QUAKES : quakes;
+  const rippleRadius = useCallback((d: object) => rippleRadiusDeg((d as QuakeWithZone).mag) * 1.4 * Math.max(0.6, epicenterScale), [epicenterScale]);
+  const rippleSpeed = useCallback((d: object) => rippleRadius(d) / RIPPLE_SEC, [rippleRadius]);
+  const rippleAltitude = useCallback(() => pointAlt, [pointAlt]);
   const polygonAltitude = useCallback(
     (f: object) => (isZone(f) ? ALT.zone : (f as CountryFeature).code === selected ? selectedAlt : ALT.country),
     [selected, selectedAlt],
@@ -855,6 +880,14 @@ export default function BriefGlobe({
           htmlTransitionDuration={0}
           htmlElementVisibilityModifier={labelVisibility}
           // ── 지진: 진앙 점(크기 = 규모, 확대할수록 작아짐). 피해 범위 원은 위 다각형 층에 ──
+          ringsData={ripples}
+          ringLat="lat"
+          ringLng="lng"
+          ringAltitude={rippleAltitude}
+          ringColor={rippleColor}
+          ringMaxRadius={rippleRadius}
+          ringPropagationSpeed={rippleSpeed}
+          ringRepeatPeriod={RIPPLE_REPEAT_MS}
           pointsData={points}
           pointLat="lat"
           pointLng="lng"
