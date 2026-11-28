@@ -28,6 +28,10 @@ const DEFAULT_ACD_VERSION = "26.1";
 /** 최근 사건 후보판: 분기판(1~9월) + 월간판(10월). 매달 새 판이 나오므로 환경 변수로 바꾼다 */
 const DEFAULT_CANDIDATE_VERSIONS = "26.01.26.09,26.0.10";
 const PAGE_SIZE = 1000;
+/** 한 번 요청에 기다리는 시간. UCDP는 1,000건 한 쪽에 20~30초 걸린다 (2026-11-28 실측 — 예전 20초는 자주 끊겼다) */
+const REQUEST_TIMEOUT_MS = 60_000;
+/** 사건(GED)은 앞의 이 쪽 수를 동시에 받는다 (보통 판마다 2~3쪽). 나라별 연간 자료는 1쪽 */
+const EVENT_PAGES_AT_ONCE = 4;
 /** 판 하나에서 받을 최대 쪽 수 (예상보다 자료가 많아도 호출이 끝없이 늘지 않게) */
 const MAX_PAGES = 30;
 
@@ -71,26 +75,34 @@ export interface ConflictsResponse {
 
 async function ucdp(resource: string, version: string, params: Record<string, string>, page: number): Promise<unknown> {
   const q = new URLSearchParams({ pagesize: String(PAGE_SIZE), page: String(page), ...params });
-  const res = await fetch(`${API}/${resource}/${encodeURIComponent(version)}?${q}`, {
-    headers: { ...UA, "x-ucdp-access-token": token()! },
-    signal: AbortSignal.timeout(20_000),
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API}/${resource}/${encodeURIComponent(version)}?${q}`, {
+      headers: { ...UA, "x-ucdp-access-token": token()! },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      cache: "no-store",
+    });
+  } catch (e) {
+    if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError"))
+      throw new Error(`UCDP 응답이 ${REQUEST_TIMEOUT_MS / 1000}초 안에 오지 않아 시간 초과 (UCDP 서버가 느림 — 잠시 뒤 다시 받습니다)`);
+    throw new Error(`UCDP에 연결하지 못했습니다 (${e instanceof Error ? e.message : e})`);
+  }
   if (res.status === 401 || res.status === 403) throw new ApiError(502, "UPSTREAM_ERROR", `UCDP가 접근 토큰을 거절했습니다 (HTTP ${res.status}). UCDP_ACCESS_TOKEN을 확인하세요.`, false);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 
 /**
- * 모든 쪽을 차례로 받는다 (TotalPages 기준, 최대 MAX_PAGES).
+ * 모든 쪽을 받는다 (TotalPages 기준, 최대 MAX_PAGES). 앞의 `atOnce`쪽은 동시에 받고(범위 밖 쪽은 빈 결과라 버린다),
+ * 그보다 많으면 나머지도 동시에 받는다 — UCDP는 쪽마다 20~30초라 차례로 받으면 너무 느리다.
  * UCDP 쪽 번호는 **0부터** 시작한다 (2026-11-27 실제 응답으로 확인: page=0이 첫 쪽, page=1은 두 번째 쪽 — 한 쪽짜리 자료면 비어 있음).
  */
-async function allRows(resource: string, version: string, params: Record<string, string>): Promise<Record<string, unknown>[]> {
-  const first = await ucdp(resource, version, params, 0);
-  const rows = [...resultRows(first)];
-  const total = Math.min(Number((first as { TotalPages?: unknown }).TotalPages) || 1, MAX_PAGES);
-  for (let page = 1; page < total; page++) rows.push(...resultRows(await ucdp(resource, version, params, page)));
-  return rows;
+async function allRows(resource: string, version: string, params: Record<string, string>, atOnce = 1): Promise<Record<string, unknown>[]> {
+  const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
+  const head = await Promise.all(range(0, atOnce).map((p) => ucdp(resource, version, params, p)));
+  const total = Math.min(Number((head[0] as { TotalPages?: unknown }).TotalPages) || 1, MAX_PAGES);
+  const rest = await Promise.all(range(atOnce, total).map((p) => ucdp(resource, version, params, p)));
+  return [...head.slice(0, total), ...rest].flatMap((body) => resultRows(body));
 }
 
 /** 나라별 연간 폭력 — 모든 서버가 함께 쓰는 캐시(12시간). 판(v3)은 응답 모양이 바뀔 때 올린다 */
@@ -115,11 +127,9 @@ type EventsSummary = Omit<ConflictsResponse["events"], "versions" | "error"> & {
 const loadEvents = shared(`layers:conflicts:events:v5:${candidateVersions().join(",")}`, 12 * 3600, async (): Promise<EventsSummary> => {
   const today = new Date();
   const from = eventsFrom(today);
-  let events: ConflictEvent[] = [];
-  for (const v of candidateVersions()) {
-    const rows = await allRows("gedevents", v, { StartDate: from });
-    events.push(...parseGedEvents({ Result: rows }, today));
-  }
+  // 판(분기판·월간판)도 동시에 받는다
+  const perVersion = await Promise.all(candidateVersions().map((v) => allRows("gedevents", v, { StartDate: from }, EVENT_PAGES_AT_ONCE)));
+  let events: ConflictEvent[] = perVersion.flatMap((rows) => parseGedEvents({ Result: rows }, today));
   // 분기판과 월간판이 겹치면 같은 사건이 두 번 올 수 있다
   const seen = new Set<number>();
   events = events.filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)));

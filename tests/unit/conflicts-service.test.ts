@@ -20,7 +20,7 @@ function mockFetch(route: Route) {
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input);
       calls.push({ url, token: new Headers(init?.headers).get("x-ucdp-access-token") });
-      const r = route(url);
+      const r = route(url); // 던지면 네트워크 오류·시간 초과처럼 거부된다
       return new Response(JSON.stringify(r.body ?? {}), { status: r.status ?? 200, headers: { "Content-Type": "application/json" } });
     }),
   );
@@ -95,7 +95,9 @@ describe("UCDP 분쟁 레이어 서버", () => {
     ]);
 
     const pages = (part: string) => calls.filter((c) => c.url.pathname.includes(part)).map((c) => c.url.searchParams.get("page"));
-    expect(pages("gedevents")).toEqual(["0", "1"]);
+    // 사건은 앞 4쪽을 동시에 받는다 (UCDP가 1,000건 한 쪽에 20~30초 걸려 차례로 받으면 2분이 넘었다 — 2026-11-28 실측)
+    // 범위 밖 쪽(2·3)은 빈 결과라 버린다
+    expect(new Set(pages("gedevents"))).toEqual(new Set(["0", "1", "2", "3"]));
     expect(new Set(pages("organizedviolencecy"))).toEqual(new Set(["0"]));
     const cyCall = calls.find((c) => c.url.pathname.includes("organizedviolencecy"))!;
     expect(cyCall.url.searchParams.get("Year")).toBe("2025");
@@ -112,6 +114,17 @@ describe("UCDP 분쟁 레이어 서버", () => {
     expect(res.points).toEqual([]);
     expect(res.events.error).toMatch(/HTTP 500/);
     expect(res.events.byCountry).toBeNull(); // 0건과 구분
+  });
+
+  it("UCDP가 시간 안에 답하지 않으면 한국어로 알린다 (영어 'aborted due to timeout' 대신)", async () => {
+    mockFetch((url) => {
+      if (url.pathname.includes("organizedviolencecy")) return { body: page([cy(369, 90000)]) };
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    });
+    const res = await load();
+    expect(res.countries.map((c) => c.code)).toEqual(["UA"]); // 나라 칠하기는 그대로
+    expect(res.events.error).toMatch(/시간 초과/);
+    expect(res.events.error).not.toMatch(/aborted/);
   });
 
   it("토큰을 거절하면 그 이유를 알린다", async () => {
