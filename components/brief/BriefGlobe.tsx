@@ -8,7 +8,7 @@ import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { NUMERIC_TO_ALPHA2, COUNTRY_BY_CODE } from "@/lib/countries";
 import { focusAltitude, homeAltitude } from "@/lib/globe/zoom";
 import { sharpDayTexture, webglRendererName } from "@/lib/globe/texture";
-import { circleRing, epicenterSize, quakeHalo, rippleRadiusDeg, type QuakeWithZone } from "@/lib/layers/earthquakes";
+import { circleRing, epicenterSize, rippleRadiusDeg, type QuakeWithZone } from "@/lib/layers/earthquakes";
 import { displayAltitude, isKoreanSatellite, satelliteLabel, satelliteModel, satPosition, type SatPosition } from "@/lib/layers/satellites";
 import { flightSummary, type Flight } from "@/lib/layers/flights";
 import type { ConflictPoint, CountryViolence } from "@/lib/layers/conflicts";
@@ -18,6 +18,7 @@ import { useApp } from "@/components/providers/AppProvider";
 import { localeOf, translator } from "@/lib/i18n";
 import type { Lang } from "@/lib/contracts/ai";
 import { buildSatelliteModel, setSatelliteHighlight } from "./satelliteModels";
+import { buildEventMarker, buildQuakeMarker, setMarkerRadius } from "./globeMarkers";
 import {
   clearFlightLayer,
   createFlightLayer,
@@ -58,9 +59,8 @@ export interface GlobeConflicts {
 type BattlePoint = ConflictPoint & { battle: true };
 const isBattle = (d: object): d is BattlePoint => "battle" in d;
 /** 진앙 점 아래 흰 테두리(조금 더 넓고 낮은 흰 원): 빨간 분쟁 나라 위에서도 진앙이 보이게 */
-type QuakeHalo = ReturnType<typeof quakeHalo<QuakeWithZone>>;
-const isHalo = (d: object): d is QuakeHalo => "halo" in d;
-const HALO_PAD = 0.07;
+/** 진앙 원판의 흰 테두리 두께(도) — 진앙 크기에 더한다 */
+const QUAKE_RING_PAD = 0.07;
 
 /** 지구본에서 누른 레이어 항목 */
 export type LayerPick =
@@ -182,11 +182,10 @@ const CLOUD_OPACITY = 0.45;
  * 순서(가까이): 나라 < 선택한 나라 < 피해 범위 원 < 점(진앙·분쟁 사건)
  * 순서(멀리, 구름이 보일 때): 나라 < 피해 범위 원 < 구름 < 선택한 나라 < 점
  * 점은 늘 맨 위 — 마우스는 위에 있는 것에 먼저 닿는다. 예전엔 점(0.0008)이 나라 면(0.0015) 아래에 깔려
- * 나라 위의 지진·분쟁 점을 고를 수 없었다(바다 위만 됨, 2026-11-28)
+ * 나라 위의 지진·분쟁 점을 고를 수 없었다(바다 위만 됨, 2026-11-28). 점은 땅에서 솟은 기둥이 아니라 그 높이에 띄운
+ * 납작한 원판이다(globeMarkers.ts — 기둥이면 높이만큼 탑처럼 보였다)
  */
 const ALT = { country: 0.0015, selectedLow: 0.002, zone: 0.0025, pointLow: 0.0032, selected: 0.0068, pointHigh: 0.0074 };
-/** 진앙 흰 테두리는 진앙 점보다 이만큼 낮게 (위에서 보면 빨간 점 둘레만 하얗게) */
-const HALO_BELOW = 0.0003;
 /** 카메라 높이별 구름 불투명도: 가까이 갈수록 걷어 선택한 나라가 잘 보이게 */
 const cloudOpacity = (cameraAlt: number) => Math.max(0, Math.min(CLOUD_OPACITY, (cameraAlt - 0.35) / 1.4));
 /** 다각형 면을 나누는 간격(도). 촘촘해야 낮게 붙인 면이 둥근 지구 표면 아래로 파고들지 않는다 (기본 5°) */
@@ -264,15 +263,16 @@ const rippleColor = (d: object) => {
   return (t: number) => `rgba(${rgb}, ${Math.pow(1 - t, 0.6).toFixed(3)})`; // 처음엔 또렷하게, 끝에서 천천히 옅어짐
 };
 
-const pointColor = (d: object) =>
-  isHalo(d) ? "rgba(255, 255, 255, 0.92)" : isBattle(d) ? VIOLENCE_COLOR[d.violence] : (d as QuakeWithZone).damage ? "#ef4444" : "#f87171";
 /** 사건 지점 크기: 사망자 수의 로그 (1명 ≈ 0.14, 1,000명 ≈ 0.38) */
 const battleSize = (deaths: number) => 0.12 + 0.085 * Math.log10(1 + deaths);
+/** 물체 층의 위성인지 (진앙·분쟁 원판과 같은 층에 섞여 있다) */
+const isSat = (d: object): d is SatPoint => "norad" in d;
+/** 원판 바깥 반지름(도, 확대 배율 곱하기 전): 진앙은 규모 + 흰 테두리, 분쟁 사건은 사망자 */
+const markerRadiusDeg = (d: object) => (isBattle(d) ? battleSize(d.deaths) : epicenterSize((d as QuakeWithZone).mag) + QUAKE_RING_PAD);
 
 const pointLabelFor = (lang: Lang) => {
   const t = translator(lang);
-  return (point: object): string => {
-    const d = isHalo(point) ? point.quake : point;
+  return (d: object): string => {
     if (isBattle(d)) {
       const n = d.events.toLocaleString(localeOf(lang));
       const deaths = d.deaths.toLocaleString(localeOf(lang));
@@ -543,11 +543,10 @@ export default function BriefGlobe({
 
   // 나라 다각형 + 지진 피해 범위 원을 한 층에 (원이 나라 위에 살짝 떠 있게)
   const polygons = useMemo<object[]>(() => (zones.length ? [...features, ...zones] : features), [features, zones]);
-  // 진앙 점(+ 흰 테두리) + 전투 지점을 한 점 층에
-  const points = useMemo<object[]>(() => {
-    const halos: QuakeHalo[] = quakes.map((quake) => quakeHalo(quake));
+  // 진앙 + 분쟁 사건 지점: 납작한 원판으로 물체 층에 (위성과 같은 층)
+  const markers = useMemo<object[]>(() => {
     const battles = conflicts?.points.length ? conflicts.points.map((p): BattlePoint => ({ ...p, battle: true })) : [];
-    return [...halos, ...quakes, ...battles];
+    return [...quakes, ...battles];
   }, [quakes, conflicts]);
   const violence = conflicts?.countries;
 
@@ -583,7 +582,6 @@ export default function BriefGlobe({
   const selectedAlt = far ? ALT.selected : ALT.selectedLow;
   // 점(진앙·분쟁 사건)은 나라·선택한 나라·피해 범위 원보다 늘 위 (구름이 보일 때만 바뀐다 — 그때만 다시 계산)
   const pointAlt = far ? ALT.pointHigh : ALT.pointLow;
-  const pointAltitude = useCallback((d: object) => (isHalo(d) ? pointAlt - HALO_BELOW : pointAlt), [pointAlt]);
 
   // ── 지진 물결: 진앙에서 동심원이 주기적으로 퍼진다 (분쟁 사건은 멈춘 점 — 겹쳐도 구분되게, 2026-11-28) ──
   // 물결은 지구본 라이브러리가 마우스 대상에서 빼므로(rings) 나라·점 고르기를 막지 않는다.
@@ -596,11 +594,6 @@ export default function BriefGlobe({
   const polygonAltitude = useCallback(
     (f: object) => (isZone(f) ? ALT.zone : (f as CountryFeature).code === selected ? selectedAlt : ALT.country),
     [selected, selectedAlt],
-  );
-  const pointRadius = useCallback(
-    (d: object) =>
-      (isHalo(d) ? epicenterSize(d.quake.mag) + HALO_PAD : isBattle(d) ? battleSize(d.deaths) : epicenterSize((d as QuakeWithZone).mag)) * epicenterScale,
-    [epicenterScale],
   );
   const onPolygonHover = useCallback((f: object | null) => setHover(f && !isZone(f) ? (f as CountryFeature).code : null), []);
   // ── 비행기 고르기: 누른 곳(화면 픽셀) 가까이에 비행기가 있으면 그 아래 나라보다 비행기를 먼저 고른다 ──
@@ -627,9 +620,8 @@ export default function BriefGlobe({
     [onLayerPick, onSelect, pickFlightAt],
   );
   const onGlobeClick = useCallback((_at: object, ev?: MouseEvent) => void pickFlightAt(ev), [pickFlightAt]);
-  const onPointClick = useCallback(
-    (point: object) => {
-      const d = isHalo(point) ? point.quake : point;
+  const onMarkerClick = useCallback(
+    (d: object) => {
       if (isBattle(d)) {
         const { violence: kind, lat, lng, events, deaths, lastDate, conflictNames } = d;
         return onLayerPick?.({ kind: "conflict", point: { violence: kind, lat, lng, events, deaths, lastDate, conflictNames } });
@@ -640,6 +632,7 @@ export default function BriefGlobe({
   );
   const onObjectClick = useCallback(
     (d: object) => {
+      if (!isSat(d)) return onMarkerClick(d);
       const s = d as SatPoint;
       onLayerPick?.({
         kind: "satellite",
@@ -647,7 +640,7 @@ export default function BriefGlobe({
         position: { lat: s.lat, lng: s.lng, altKm: s.altKm, speedKmS: s.speedKmS },
       });
     },
-    [onLayerPick],
+    [onLayerPick, onMarkerClick],
   );
 
   // ── 비행기: 하나의 InstancedMesh를 계속 쓰고, 1초마다 예측 위치·방향만 바꾼다 (React 다시 그리기 없음) ──
@@ -784,14 +777,35 @@ export default function BriefGlobe({
 
   // ── 위성 강조: 모형을 번호별로 기억해 두고 마우스가 닿은(옅은 고리)·고른(진한 고리) 위성만 고리를 켠다 ──
   const satObjects = useRef(new Map<number, Object3D>());
-  const satelliteObject = useCallback((d: object) => {
-    const s = d as SatPoint;
-    const o = buildSatelliteModel(satelliteModel(s.name), isKoreanSatellite(s.name));
-    satObjects.current.set(s.norad, o);
+  // 진앙·분쟁 원판 (자료 객체 → 원판). 크기는 확대 정도에 따라 아래에서 다시 맞춘다
+  const markerObjects = useRef(new Map<object, Object3D>());
+  const markerScale = useRef(epicenterScale);
+  const objectThree = useCallback((d: object) => {
+    if (isSat(d)) {
+      const s = d as SatPoint;
+      const o = buildSatelliteModel(satelliteModel(s.name), isKoreanSatellite(s.name));
+      satObjects.current.set(s.norad, o);
+      return o;
+    }
+    const o = isBattle(d) ? buildEventMarker(VIOLENCE_COLOR[d.violence]) : buildQuakeMarker(!!(d as QuakeWithZone).damage);
+    setMarkerRadius(o, markerRadiusDeg(d) * markerScale.current);
+    markerObjects.current.set(d, o);
     return o;
   }, []);
+  // 확대할수록 원판을 작게 (진앙이 피해 범위 원을 가리지 않게), 사라진 표시는 잊는다
+  useEffect(() => {
+    markerScale.current = epicenterScale;
+    const live = new Set(markers);
+    for (const [d, o] of markerObjects.current) {
+      if (!live.has(d)) markerObjects.current.delete(d);
+      else setMarkerRadius(o, markerRadiusDeg(d) * epicenterScale);
+    }
+  }, [epicenterScale, markers]);
+  const objects = useMemo<object[]>(() => (markers.length ? [...satPoints, ...markers] : satPoints), [satPoints, markers]);
+  const objectAltitude = useCallback((d: object) => (isSat(d) ? (d as SatPoint).alt : pointAlt), [pointAlt]);
+  const objectLabel = useCallback((d: object) => (isSat(d) ? satelliteLabelHtml(d) : pointLabel(d)), [satelliteLabelHtml, pointLabel]);
   const [hoverSat, setHoverSat] = useState<number | null>(null);
-  const onObjectHover = useCallback((d: object | null) => setHoverSat(d ? (d as SatPoint).norad : null), []);
+  const onObjectHover = useCallback((d: object | null) => setHoverSat(d && isSat(d) ? (d as SatPoint).norad : null), []);
   useEffect(() => {
     if (!satPoints.length) satObjects.current.clear();
     for (const [norad, o] of satObjects.current)
@@ -888,23 +902,13 @@ export default function BriefGlobe({
           ringMaxRadius={rippleRadius}
           ringPropagationSpeed={rippleSpeed}
           ringRepeatPeriod={RIPPLE_REPEAT_MS}
-          pointsData={points}
-          pointLat="lat"
-          pointLng="lng"
-          pointAltitude={pointAltitude}
-          pointRadius={pointRadius}
-          pointColor={pointColor}
-          pointsMerge={false}
-          pointsTransitionDuration={0}
-          pointLabel={pointLabel}
-          onPointClick={onPointClick}
-          // ── 위성: 실제 모양을 본뜬 3D 모형이 1초마다 계산한 위치로 움직인다 ──
-          objectsData={satPoints}
+          // ── 물체 층: 위성(실제 모양을 본뜬 3D 모형, 1초마다 위치 계산) + 진앙·분쟁 사건(납작한 원판, 지표를 향해 눕힘) ──
+          objectsData={objects}
           objectLat="lat"
           objectLng="lng"
-          objectAltitude="alt"
-          objectThreeObject={satelliteObject}
-          objectLabel={satelliteLabelHtml}
+          objectAltitude={objectAltitude}
+          objectThreeObject={objectThree}
+          objectLabel={objectLabel}
           onObjectClick={onObjectClick}
           onObjectHover={onObjectHover}
           // ── 비행기(구독자 전용): 진행 방향을 향한 모형, 1초마다 예측 이동 ──
