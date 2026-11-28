@@ -1,9 +1,10 @@
 "use client";
 // 뉴스: 수집·분석된 기사 전체 목록 (분야 · 국가로 거르기, 더 보기)
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useState, type FormEvent } from "react";
 import { CATEGORIES, type ArticleCard, type Category } from "@/lib/contracts/domain";
+import { cleanNewsQuery, NEWS_QUERY_MAX } from "@/lib/news-search";
 import { apiFetch } from "@/lib/client/api";
 import { useApi } from "@/lib/client/hooks";
 import { formatDateTime } from "@/lib/client/format";
@@ -15,17 +16,21 @@ import { CategoryChips } from "./news";
 
 export function NewsPage() {
   const { t, lang, timezone, mode, errorText } = useApp();
-  const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const rawCat = sp.get("category");
   const category = (CATEGORIES as readonly string[]).includes(rawCat ?? "") ? (rawCat as Category) : null;
   const rawCountry = sp.get("country")?.toUpperCase() ?? null;
   const country = rawCountry && COUNTRY_BY_CODE.has(rawCountry) ? rawCountry : null;
+  // 뉴스 검색어 (주소 ?q=) — 제목(원문·번역)·본문에 들어 있는 기사만
+  const query = cleanNewsQuery(sp.get("q"));
+  const [draft, setDraft] = useState<{ for: string | null; text: string }>({ for: query, text: query ?? "" });
+  const input = draft.for === query ? draft.text : (query ?? ""); // 주소가 바뀌면(뒤로 가기 등) 입력칸도 맞춘다
 
   const qs = new URLSearchParams({ limit: "20" });
   if (category) qs.set("category", category);
   if (country) qs.set("country", country);
+  if (query) qs.set("q", query);
   const url = `/api/news?${qs}`;
   const { state, reload } = useApi<ArticleCard[]>(url);
 
@@ -50,7 +55,16 @@ export function NewsPage() {
       else n.set(k, v);
     }
     const s = n.toString();
-    router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
+    // 주소만 바로 바꾼다 (router.replace는 서버를 한 번 다녀와 버튼을 눌러도 늦게 바뀌었다 — 이 화면은 브라우저에서 자료를 받는다)
+    window.history.replaceState(null, "", s ? `${pathname}?${s}` : pathname);
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setQuery({ q: cleanNewsQuery(input) });
+  };
+  const clearSearch = () => {
+    setDraft({ for: null, text: "" });
+    setQuery({ q: null });
   };
 
   const c = country ? COUNTRY_BY_CODE.get(country) : null;
@@ -81,13 +95,51 @@ export function NewsPage() {
       </div>
 
       <section className="rounded-3xl bg-white p-5 shadow-card">
-        <CategoryChips value={category} onChange={(v) => setQuery({ category: v })} />
+        {/* 뉴스 검색: 제목·본문에 검색어가 들어 있는 기사만 (분야·국가와 함께 쓸 수 있다) */}
+        <form role="search" aria-label={t("뉴스 검색", "Search news")} onSubmit={submit} className="mb-4 flex gap-2">
+          <div className="relative flex-1">
+            <svg aria-hidden viewBox="0 0 24 24" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              type="search"
+              value={input}
+              maxLength={NEWS_QUERY_MAX}
+              onChange={(e) => setDraft({ for: query, text: e.target.value })}
+              aria-label={t("뉴스 검색어", "News search terms")}
+              placeholder={t("뉴스 검색 (제목·본문, 예: 반도체)", "Search news (title & body, e.g. semiconductor)")}
+              className="h-12 w-full rounded-xl bg-soft pl-10 pr-3 text-sm text-ink ring-1 ring-line outline-none transition placeholder:text-muted focus:bg-white focus:ring-2 focus:ring-accent"
+            />
+          </div>
+          <button type="submit" className="h-12 shrink-0 rounded-xl bg-accent px-5 text-sm font-bold text-white hover:bg-accent/90">
+            {t("검색", "Search")}
+          </button>
+        </form>
+        {query && (
+          <p className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+            <span>
+              {t("검색어", "Search")} <b>“{query}”</b> {t("— 제목·본문에 들어 있는 기사", "— articles with it in the title or body")}
+            </span>
+            <button type="button" onClick={clearSearch} className="rounded-full px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-line hover:bg-soft">
+              {t("검색 지우기", "Clear search")}
+            </button>
+          </p>
+        )}
+        <CategoryChips size="lg" value={category} onChange={(v) => setQuery({ category: v })} />
         <div className="mt-4">
           {state.status === "loading" || state.status === "idle" ? (
             <StateBox kind="loading" title={t("뉴스 불러오는 중", "Loading news")} />
           ) : state.status === "error" ? (
             <StateBox kind="error" title={t("뉴스를 불러오지 못했습니다", "Couldn't load news")} onRetry={state.error.retryable ? reload : undefined}>
               {errorText(state.error, "뉴스를 불러오지 못했습니다.", "Please try again.")}
+            </StateBox>
+          ) : items.length === 0 && query ? (
+            <StateBox kind="empty" title={t("검색 결과가 없습니다", "No results")}>
+              {t(
+                `제목·본문에 “${query}”가 들어 있는 기사가 없습니다. 다른 단어로 찾아 보세요.`,
+                `No article has “${query}” in its title or body. Try another word.`,
+              )}
             </StateBox>
           ) : items.length === 0 ? (
             <StateBox kind="pending" title={t("뉴스 준비 중", "News coming soon")}>

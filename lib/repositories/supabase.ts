@@ -4,6 +4,7 @@ import { AnalyzeResponse, type EntityType, type Lang } from "../contracts/ai";
 import type {
   ArticleCard,
   ArticleDetail,
+  Category,
   Country,
   Entity,
   FeedItem,
@@ -17,7 +18,8 @@ import type {
 import { MAX_INTERESTS_PER_USER } from "../contracts/domain";
 import { normalizeAlias } from "../pipeline/aliases";
 import { decodeCursor, encodeCursor } from "./cursor";
-import type { HistoryRange, PersonalRepository, PublicRepository } from "./types";
+import { likePattern, NEWS_SEARCH_CANDIDATES, pageSearchHits, type SearchHit } from "../news-search";
+import type { HistoryRange, Page, PersonalRepository, PublicRepository } from "./types";
 import { toggleWatch, type Watchlist, type WatchKind } from "../watchlist";
 import { analysisView } from "./views";
 import { memberDetail } from "../news/display";
@@ -180,6 +182,45 @@ async function cardsByIds(sb: SupabaseClient, ids: string[]): Promise<Map<string
   return new Map((await toCards(sb, rows)).map((c) => [c.id, c]));
 }
 
+/**
+ * 뉴스 검색 (2026-11-28): 검색어가 원문 제목·본문(저장된 요약문) 또는 AI 번역 제목에 들어 있는 기사.
+ * 두 곳에서 최근 후보를 받아 합치고(lib/news-search.ts) 그 쪽의 카드만 만든다. 본문은 회원 세션으로만 읽히고 결과에는 넣지 않는다.
+ */
+async function searchNews(
+  sb: SupabaseClient,
+  p: { country?: string; category?: Category; query: string; after: { t: string; id: string } | null; limit: number },
+): Promise<Page<ArticleCard>> {
+  // 따옴표로 감싸 값 안의 점·공백이 검색 문법으로 읽히지 않게 (따옴표·쉼표·괄호는 cleanNewsQuery가 이미 뺐다)
+  const pat = `"${likePattern(p.query)}"`;
+  let a = sb
+    .from("articles")
+    .select(p.country ? "id,first_seen_at,filter:article_countries!inner(country_code,role)" : "id,first_seen_at")
+    .or(`title.ilike.${pat},text.ilike.${pat}`)
+    .order("first_seen_at", { ascending: false })
+    .limit(NEWS_SEARCH_CANDIDATES);
+  if (p.category) a = a.eq("category", p.category);
+  if (p.country) a = a.eq("filter.country_code", p.country).neq("filter.role", "background");
+  let b = sb
+    .from("article_localizations")
+    .select(
+      p.country
+        ? "article_id,article:articles!inner(first_seen_at,category,filter:article_countries!inner(country_code,role))"
+        : "article_id,article:articles!inner(first_seen_at,category)",
+    )
+    .ilike("translated_title", likePattern(p.query))
+    .limit(NEWS_SEARCH_CANDIDATES);
+  if (p.category) b = b.eq("article.category", p.category);
+  if (p.country) b = b.eq("article.filter.country_code", p.country).neq("article.filter.role", "background");
+  const [ra, rb] = await Promise.all([a, b]);
+  const fromArticles = must<{ id: string; first_seen_at: string }[]>(ra as never).map((r): SearchHit => ({ id: r.id, first_seen_at: r.first_seen_at }));
+  const fromTitles = must<{ article_id: string; article: { first_seen_at: string } | null }[]>(rb as never)
+    .filter((r) => r.article)
+    .map((r): SearchHit => ({ id: r.article_id, first_seen_at: r.article!.first_seen_at }));
+  const { ids, next } = pageSearchHits(fromArticles, fromTitles, p.after, p.limit);
+  const cards = await cardsByIds(sb, ids);
+  return { items: ids.map((id) => cards.get(id)).filter((c): c is ArticleCard => !!c), next_cursor: next ? encodeCursor(next) : null };
+}
+
 export function supabasePublicRepository(sb: SupabaseClient): PublicRepository {
   return {
     async listCountries(q) {
@@ -202,8 +243,9 @@ export function supabasePublicRepository(sb: SupabaseClient): PublicRepository {
         }));
     },
 
-    async listNews({ country, category, cursor, limit }) {
+    async listNews({ country, category, q: query, cursor, limit }) {
       const after = decodeCursor(cursor);
+      if (query) return searchNews(sb, { country, category, query, after, limit });
       // Sort key: first_seen_at (always present). published_at may be null and is shown separately.
       let q = sb
         .from("articles")

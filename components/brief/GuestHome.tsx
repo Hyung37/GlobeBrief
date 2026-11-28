@@ -149,6 +149,7 @@ function GuestExplore({ onExit }: { onExit(): void }) {
             quakes={layers.quakes.data?.items}
             satellites={layers.satellites.data?.items}
             onLayerPick={setPick}
+            selectedSatellite={pick?.kind === "satellite" ? pick.satellite.norad : null}
           />
         )
       )}

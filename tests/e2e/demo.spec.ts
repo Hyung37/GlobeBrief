@@ -134,6 +134,26 @@ test.describe("API contract", () => {
 });
 
 test.describe("design 2026-11-11 (globe-test)", () => {
+  test("news search: title·body search box, big category chips, clear search; demo has no articles so it says no results", async ({ page, request }) => {
+    // 검색 문법을 깨는 글자가 와도 서버는 정리해서 받는다 (500 아님)
+    expect((await request.get(`/api/news?q=${encodeURIComponent('반도체,(" %_')}`)).status()).toBe(200);
+    await withoutGlobe(page);
+    await page.goto("/news");
+    const search = page.getByRole("search", { name: "뉴스 검색" });
+    const box = search.getByRole("searchbox", { name: "뉴스 검색어" });
+    await expect(page.getByRole("group", { name: "뉴스 분야" }).getByRole("button", { name: "전체" })).toBeVisible();
+    await box.fill("반도체");
+    await box.press("Enter");
+    await expect(page).toHaveURL(/[?&]q=%EB%B0%98%EB%8F%84%EC%B2%B4/);
+    await expect(page.getByText("검색 결과가 없습니다")).toBeVisible(); // 시연 모드에는 기사가 없다 — 가짜 결과 없음
+    await page.getByRole("group", { name: "뉴스 분야" }).getByRole("button", { name: "산업·기술" }).click(); // 분야와 함께
+    await expect(page).toHaveURL(/q=.*category=technology|category=technology.*q=/);
+    await page.getByRole("button", { name: "검색 지우기" }).click();
+    await expect(page).not.toHaveURL(/[?&]q=/);
+    await expect(box).toHaveValue("");
+    await expect(page.getByText("뉴스 준비 중")).toBeVisible();
+  });
+
   test("home: news category chips switch and still show 준비 중", async ({ page }) => {
     await page.goto("/?country=");
     const news = page.getByRole("complementary", { name: "오늘의 글로벌 뉴스" });

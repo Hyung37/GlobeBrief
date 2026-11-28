@@ -2,7 +2,7 @@
 // 탐색(홈) — 시안: 왼쪽 뉴스 · 가운데 지구본 카드(국가 카드 포함) · 오른쪽 AI 브리핑·시장·관심 국가
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useApi } from "@/lib/client/hooks";
 import { useAccount } from "@/lib/client/account";
@@ -72,7 +72,6 @@ const SUPPORTED_COUNTRIES = [...MARKET_COUNTRIES];
 
 export function HomeDashboard() {
   const { t, lang } = useApp();
-  const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const me = useAccount();
@@ -97,9 +96,11 @@ export function HomeDashboard() {
         else next.set(k, v);
       }
       const qs = next.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      // 주소만 바로 바꾼다 (Next가 useSearchParams에 반영) — router.replace는 서버를 한 번 다녀와
+      // 나라를 눌러도 약 1초 넘게 늦게 선택됐고, 그 사이 다시 누르면 선택 해제로 처리됐다 (2026-11-28)
+      window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
     },
-    [router, pathname, sp],
+    [pathname, sp],
   );
 
   const [command, setCommand] = useState<GlobeCommand | null>(null);
@@ -333,6 +334,8 @@ export function HomeDashboard() {
                   flights={flightLayer}
                   conflicts={conflictLayer}
                   onLayerPick={setPick}
+                  selectedSatellite={pick?.kind === "satellite" ? pick.satellite.norad : null}
+                  selectedFlight={pick?.kind === "flight" ? pick.flight.id : null}
                 />
               )
             )}

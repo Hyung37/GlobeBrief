@@ -25,16 +25,33 @@ export function useNews(params: { country?: string | null; category?: Category |
 export const articleTitle = (a: ArticleCard, lang: "ko" | "en") => a.translated_title[lang] ?? a.title;
 
 /** 분야 칩 (전체 + 분야). 누르면 목록을 그 분야로 거른다 */
-export function CategoryChips({ value, onChange, label }: { value: Category | null; onChange(c: Category | null): void; label?: string }) {
+export function CategoryChips({
+  value,
+  onChange,
+  label,
+  size = "sm",
+}: {
+  value: Category | null;
+  onChange(c: Category | null): void;
+  label?: string;
+  /** lg: 뉴스 화면 — 누르기 쉽게 크게, 좁은 화면은 한 줄로 옆으로 밀어 본다 */
+  size?: "sm" | "lg";
+}) {
   const { t, lang } = useApp();
+  const lg = size === "lg";
   return (
-    <div role="group" aria-label={label ?? t("뉴스 분야", "News categories")} className="flex flex-wrap gap-1.5">
+    <div
+      role="group"
+      aria-label={label ?? t("뉴스 분야", "News categories")}
+      className={lg ? "-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible" : "flex flex-wrap gap-1.5"}
+    >
       {[null, ...CATEGORIES].map((c) => (
         <button
           key={c ?? "all"}
+          type="button"
           aria-pressed={value === c}
           onClick={() => onChange(c)}
-          className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${value === c ? "bg-accent text-white" : "bg-soft text-ink-2 hover:bg-accent-soft"}`}
+          className={`shrink-0 rounded-full font-semibold transition-colors ${lg ? "px-5 py-2.5 text-sm sm:text-base" : "px-3 py-1 text-xs"} ${value === c ? "bg-accent text-white" : "bg-soft text-ink-2 hover:bg-accent-soft"}`}
         >
           {c ? categoryLabel(c, lang) : t("전체", "All")}
         </button>

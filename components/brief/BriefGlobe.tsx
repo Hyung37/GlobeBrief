@@ -3,7 +3,7 @@
 // 추가: 관심 국가 이름표, 선택한 나라 말풍선(시안의 "한국 · 주요 뉴스" 칸 자리에 대표 시세).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Globe, { type GlobeMethods } from "react-globe.gl";
-import { Color, Mesh, MeshPhongMaterial, SphereGeometry, SRGBColorSpace, TextureLoader, type Texture } from "three";
+import { Color, Mesh, MeshPhongMaterial, SphereGeometry, SRGBColorSpace, TextureLoader, type Object3D, type Texture } from "three";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { NUMERIC_TO_ALPHA2, COUNTRY_BY_CODE } from "@/lib/countries";
 import { focusAltitude, homeAltitude } from "@/lib/globe/zoom";
@@ -17,7 +17,7 @@ import { conflictCardHtml, type RecentEvents } from "./conflictCard";
 import { useApp } from "@/components/providers/AppProvider";
 import { localeOf, translator } from "@/lib/i18n";
 import type { Lang } from "@/lib/contracts/ai";
-import { buildSatelliteModel } from "./satelliteModels";
+import { buildSatelliteModel, setSatelliteHighlight } from "./satelliteModels";
 import {
   clearFlightLayer,
   createFlightLayer,
@@ -156,6 +156,9 @@ interface Props {
   /** 분쟁 지역 레이어(UCDP): 전쟁 국가를 빨간 반투명으로, 최근 전투 지점을 주황 점으로. 없으면 안 그림 */
   conflicts?: GlobeConflicts;
   onLayerPick?(pick: LayerPick): void;
+  /** 고른 위성(NORAD 번호)·비행기(ICAO 주소): 카드를 닫을 때까지 지구본에서 고리로 표시 */
+  selectedSatellite?: number | null;
+  selectedFlight?: string | null;
 }
 
 /** OrbitControls 기본값 2.0(한 바퀴 약 30초)보다 훨씬 느리게: 한 바퀴 약 3분 */
@@ -269,10 +272,6 @@ const pointLabelFor = (lang: Lang) => {
   };
 };
 
-function satelliteObject(d: object) {
-  const s = d as SatPoint;
-  return buildSatelliteModel(satelliteModel(s.name), isKoreanSatellite(s.name));
-}
 
 const satelliteLabelHtmlFor = (lang: Lang) => {
   const t = translator(lang);
@@ -301,6 +300,8 @@ export default function BriefGlobe({
   flights,
   conflicts,
   onLayerPick,
+  selectedSatellite = null,
+  selectedFlight = null,
 }: Props) {
   const { t, lang } = useApp();
   /** 지구본 콜백 안에서 쓰는 번역 (언어가 바뀌어도 지도·텍스처를 다시 받지 않게 ref로) */
@@ -636,10 +637,19 @@ export default function BriefGlobe({
   // 마우스를 올린 비행기: 강조(흰 기체 + 하늘색 고리) + 커서 옆 말풍선 + 손가락 커서. DOM을 직접 바꿔 다시 그리기 없음
   const hoveredFlight = useRef<FlightPoint | null>(null);
   const tooltip = useRef<HTMLDivElement>(null);
+  const selectedFlightRef = useRef(selectedFlight);
+  useEffect(() => {
+    selectedFlightRef.current = selectedFlight;
+  }, [selectedFlight]);
+  const selectedPoint = useCallback(
+    () => (selectedFlightRef.current ? (flightPoints.current.find((f) => f.flight.id === selectedFlightRef.current) ?? null) : null),
+    [],
+  );
   const showHover = useCallback(
     (p: FlightPoint | null, mx?: number, my?: number) => {
       hoveredFlight.current = p;
-      setFlightHighlight(flightLayer, p, planeScale);
+      // 마우스가 닿은 비행기 → 없으면 고른 비행기 (흰 기체 + 하늘색 고리)
+      setFlightHighlight(flightLayer, p ?? selectedPoint(), planeScale);
       const el = box.current;
       const tip = tooltip.current;
       if (el) {
@@ -658,8 +668,12 @@ export default function BriefGlobe({
       if (mx != null && my != null) tip.style.transform = `translate(${Math.round(mx + 14)}px, ${Math.round(my + 16)}px)`;
       tip.style.display = "block";
     },
-    [flightLayer, planeScale, lang],
+    [flightLayer, planeScale, lang, selectedPoint],
   );
+  // 비행기를 고르거나 카드를 닫으면 강조를 바로 바꾼다
+  useEffect(() => {
+    if (!hoveredFlight.current) setFlightHighlight(flightLayer, selectedPoint(), planeScale);
+  }, [selectedFlight, flightLayer, planeScale, selectedPoint]);
 
   useEffect(() => {
     if (!flightList?.length) {
@@ -673,11 +687,12 @@ export default function BriefGlobe({
       // 강조한 비행기도 같이 옮긴다 (말풍선은 그대로)
       const h = hoveredFlight.current;
       if (h) showHover(flightPoints.current.find((p) => p.flight.id === h.flight.id) ?? null);
+      else setFlightHighlight(flightLayer, selectedPoint(), planeScale); // 고른 비행기 강조도 같이 옮긴다
     };
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [flightLayer, flightList, flightMaxSec, planeScale, showHover]);
+  }, [flightLayer, flightList, flightMaxSec, planeScale, showHover, selectedPoint]);
 
   // 마우스 이동: 한 화면(프레임)에 한 번만 찾는다. 드래그 중(버튼 누름)에는 찾지 않는다
   useEffect(() => {
@@ -741,6 +756,22 @@ export default function BriefGlobe({
     if (paused) g.pauseAnimation();
     else g.resumeAnimation();
   }, [paused]);
+
+  // ── 위성 강조: 모형을 번호별로 기억해 두고 마우스가 닿은(옅은 고리)·고른(진한 고리) 위성만 고리를 켠다 ──
+  const satObjects = useRef(new Map<number, Object3D>());
+  const satelliteObject = useCallback((d: object) => {
+    const s = d as SatPoint;
+    const o = buildSatelliteModel(satelliteModel(s.name), isKoreanSatellite(s.name));
+    satObjects.current.set(s.norad, o);
+    return o;
+  }, []);
+  const [hoverSat, setHoverSat] = useState<number | null>(null);
+  const onObjectHover = useCallback((d: object | null) => setHoverSat(d ? (d as SatPoint).norad : null), []);
+  useEffect(() => {
+    if (!satPoints.length) satObjects.current.clear();
+    for (const [norad, o] of satObjects.current)
+      setSatelliteHighlight(o, norad === selectedSatellite ? "selected" : norad === hoverSat ? "hover" : "none");
+  }, [satPoints, hoverSat, selectedSatellite]);
 
   const flightObject = useCallback(() => flightLayer.group, [flightLayer]);
   const onCustomLayerClick = useCallback((_obj: object, ev: MouseEvent) => void pickFlightAt(ev, TAP_PX), [pickFlightAt]);
@@ -842,6 +873,7 @@ export default function BriefGlobe({
           objectThreeObject={satelliteObject}
           objectLabel={satelliteLabelHtml}
           onObjectClick={onObjectClick}
+          onObjectHover={onObjectHover}
           // ── 비행기(구독자 전용): 진행 방향을 향한 모형, 1초마다 예측 이동 ──
           customLayerData={flightList?.length ? FLIGHT_LAYER : NO_LAYER}
           customThreeObject={flightObject}

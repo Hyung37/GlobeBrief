@@ -141,7 +141,44 @@ function glowTexture(color: string): CanvasTexture {
   return t;
 }
 
-/** 위성 모형 하나 + 멀리서도 찾기 쉽게 은은한 빛(한국 위성은 주황, 나머지는 하늘색) */
+/** 마우스를 올리거나 고른 위성 둘레 고리 (늘 화면을 향하는 그림 — 어느 각도에서도 동그랗게 보인다) */
+let ringTex: CanvasTexture | null = null;
+function ringTexture(): CanvasTexture {
+  if (!ringTex) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const ctx = c.getContext("2d")!;
+    ctx.strokeStyle = "rgba(255,255,255,0.35)"; // 바깥 은은한 빛
+    ctx.lineWidth = 16;
+    ctx.beginPath();
+    ctx.arc(64, 64, 50, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = "#ffffff"; // 선명한 고리
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(64, 64, 50, 0, Math.PI * 2);
+    ctx.stroke();
+    ringTex = new CanvasTexture(c);
+  }
+  return ringTex;
+}
+const PICK_RING = "pick-ring";
+
+/** 위성 강조: 마우스가 닿음(옅은 고리) · 고름(굵고 진한 고리, 카드를 닫을 때까지) */
+export type SatelliteHighlight = "none" | "hover" | "selected";
+export function setSatelliteHighlight(obj: Object3D, state: SatelliteHighlight) {
+  const ring = obj.getObjectByName(PICK_RING) as Sprite | undefined;
+  if (!ring) return;
+  ring.visible = state !== "none";
+  if (state === "none") return;
+  const m = ring.material as SpriteMaterial;
+  const base = ring.userData.base as number;
+  m.color.set(state === "selected" ? "#38bdf8" : "#e0f2fe");
+  m.opacity = state === "selected" ? 1 : 0.8;
+  ring.scale.setScalar(state === "selected" ? base * 1.15 : base);
+}
+
+/** 위성 모형 하나 + 멀리서도 찾기 쉽게 은은한 빛(한국 위성은 주황, 나머지는 하늘색) + 강조 고리(평소 숨김) */
 export function buildSatelliteModel(model: SatelliteModel, korean: boolean): Object3D {
   const root = new Group();
   const body = BUILD[model]();
@@ -153,5 +190,11 @@ export function buildSatelliteModel(model: SatelliteModel, korean: boolean): Obj
   );
   glow.scale.setScalar(model === "iss" ? 10 : 8);
   root.add(glow);
+  const ring = new Sprite(new SpriteMaterial({ map: ringTexture(), transparent: true, depthWrite: false }));
+  ring.name = PICK_RING;
+  ring.userData.base = model === "iss" ? 13 : 11;
+  ring.scale.setScalar(ring.userData.base);
+  ring.visible = false;
+  root.add(ring);
   return root;
 }

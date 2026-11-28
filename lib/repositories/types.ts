@@ -25,7 +25,8 @@ export type HistoryRange = "1m" | "3m" | "1y";
 /** Public, read-only data. Reads never trigger ingestion or LLM calls (TRD §3). */
 export interface PublicRepository {
   listCountries(q?: string): Promise<Country[]>;
-  listNews(p: { country?: string; category?: Category; cursor?: string | null; limit: number }): Promise<Page<ArticleCard>>;
+  /** q: 검색어(정리된 것, lib/news-search.ts) — 제목(원문·번역)·본문에 들어 있는 기사만 */
+  listNews(p: { country?: string; category?: Category; q?: string; cursor?: string | null; limit: number }): Promise<Page<ArticleCard>>;
   getArticle(id: string): Promise<ArticleDetail | null>;
   searchEntities(q: string, type?: EntityType): Promise<Entity[]>;
   listMarkets(country: string): Promise<Instrument[]>;
