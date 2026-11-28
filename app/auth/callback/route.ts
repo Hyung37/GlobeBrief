@@ -6,7 +6,7 @@ import { issueSessionMark } from "@/lib/auth/session-cookie";
 /** Email-confirmation / magic-link callback (live mode). Never publicly cached. */
 export async function GET(req: NextRequest) {
   const code = req.nextUrl.searchParams.get("code");
-  const dest = new URL("/feed", req.nextUrl.origin);
+  const dest = new URL("/", req.nextUrl.origin); // 로그인 후에는 누구든 메인 화면 (2026-11-28)
   if (code) {
     const sb = await createSupabaseServerClient();
     const { error } = await sb.auth.exchangeCodeForSession(code);

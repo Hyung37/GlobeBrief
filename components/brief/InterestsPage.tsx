@@ -27,7 +27,7 @@ export function InterestsPage() {
           )}
         </Pending>
         <div className="mt-5 flex justify-center gap-2">
-          <Link href="/login?next=%2Finterests" className="rounded-full px-5 py-2.5 text-sm font-bold ring-1 ring-line hover:bg-soft">
+          <Link href="/login" className="rounded-full px-5 py-2.5 text-sm font-bold ring-1 ring-line hover:bg-soft">
             {t("로그인", "Log in")}
           </Link>
           <Link href="/signup" className="rounded-full bg-accent px-5 py-2.5 text-sm font-bold text-white">

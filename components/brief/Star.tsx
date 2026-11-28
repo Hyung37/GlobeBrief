@@ -39,7 +39,7 @@ export function StarButton({ kind, target, name, variant = "icon", className = "
     if (acc.status === "loading" || busy) return;
     if (!acc.signedIn) {
       toast(t(`${what} 등록은 로그인 후 사용할 수 있습니다`, `Log in to add ${list}`));
-      router.push(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+      router.push("/login"); // 로그인 후에는 누구든 메인 화면 (2026-11-28)
       return;
     }
     setBusy(true);

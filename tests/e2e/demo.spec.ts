@@ -148,7 +148,7 @@ test.describe("design 2026-11-11 (globe-test)", () => {
     await card(page, "독일").getByRole("button", { name: "독일 관심 국가 등록" }).click();
     // 안내 문구는 누르는 즉시 2.6초만 뜬다 → 화면 이동을 기다리기 전에 먼저 확인 (느린 CI에서 놓치지 않게)
     await expect(page.getByText("관심 국가 등록은 로그인 후 사용할 수 있습니다")).toBeVisible();
-    await expect(page).toHaveURL(/\/login\?next=/);
+    await expect(page).toHaveURL(/\/login$/); // 돌아갈 화면을 붙이지 않는다 — 로그인 후에는 누구든 메인 화면 (2026-11-28)
     await page.goto("/?country=DE");
     await expect(card(page, "독일").getByRole("button", { name: "독일 관심 국가 등록" })).toHaveAttribute("aria-pressed", "false");
   });
@@ -348,6 +348,7 @@ test.describe("globe explore mode (2026-11-16)", () => {
     await spin.click();
     await expect(section).toHaveAttribute("data-auto-rotate", "on");
     await searchCountry(page, "일본"); // 나라를 고르면 멈춘다 (돌면 고른 나라가 화면 밖으로)
+    await expect(card(page, "일본")).toBeVisible({ timeout: 20_000 }); // 선택은 주소(router.replace)가 바뀐 뒤 — PC가 바쁘면 느리다
     await expect(section).toHaveAttribute("data-auto-rotate", "off");
     await card(page, "일본").getByRole("button", { name: "국가 카드 닫기" }).click();
     await expect(section).toHaveAttribute("data-auto-rotate", "off"); // 저절로 다시 돌지 않음
@@ -555,7 +556,8 @@ test.describe("globe explore mode (2026-11-16)", () => {
     await enter(page).click();
     const hint = page.getByText(/드래그로 둘러보고/);
     await expect(hint).toHaveCSS("opacity", "1");
-    await expect(hint).toHaveCSS("opacity", "0", { timeout: 9_000 }); // 5초 뒤 + 흐려지는 0.5초
+    // 실제 시간으로 기다린다 (가짜 시계는 지구본 화면을 함께 돌려 흔들렸다). PC가 바쁘면 타이머·화면 갱신이 늦어 넉넉히
+    await expect(hint).toHaveCSS("opacity", "0", { timeout: 20_000 }); // 5초 뒤 + 흐려지는 0.5초
     const vp = page.viewportSize()!;
     await page.mouse.move(vp.width / 2, vp.height / 2);
     await page.mouse.move(vp.width / 2, 40, { steps: 4 });
@@ -714,6 +716,19 @@ test.describe("display language (2026-11-19)", () => {
 });
 
 test.describe("header (2026-11-19)", () => {
+  test("terms · privacy · credits links sit at the very bottom of the screen even on a short page", async ({ page }) => {
+    await withoutGlobe(page);
+    await page.goto("/notifications"); // 시연 모드: 내용이 짧은 화면
+    const links = page.getByRole("navigation", { name: "약관·정책" }).last();
+    await expect(links.getByRole("link", { name: "개인정보 처리방침" })).toBeVisible();
+    const { short, footerBottom, vh } = await page.evaluate(() => ({
+      short: document.documentElement.scrollHeight <= window.innerHeight,
+      footerBottom: document.querySelector("body > footer")!.getBoundingClientRect().bottom,
+      vh: window.innerHeight,
+    }));
+    if (short) expect(Math.abs(footerBottom - vh)).toBeLessThanOrEqual(1); // 화면 중간에 뜨지 않고 바닥에 붙는다
+  });
+
   test("bell goes straight to the notifications page (mark all read lives there)", async ({ page }) => {
     await withoutGlobe(page);
     await page.goto("/news");

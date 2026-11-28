@@ -17,13 +17,14 @@ export const viewport: Viewport = { themeColor: "#ffffff", width: "device-width"
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ko">
-      <body className="min-h-dvh">
+      {/* 세로 배치: 내용이 짧아도 약관·정책 링크가 화면 맨 아래에 붙는다 (2026-11-28) */}
+      <body className="flex min-h-dvh flex-col">
         <AppProvider>
           <TopBar />
-          <main className="mx-auto w-full max-w-[1680px] px-4 pb-6 pt-4 md:pb-8">
+          <main className="mx-auto w-full max-w-[1680px] flex-1 px-4 pb-6 pt-4 md:pb-8">
             <MemberGate>{children}</MemberGate>
           </main>
-          <footer className="mx-auto w-full max-w-[1680px] px-4 pb-24 text-xs text-muted md:pb-6">
+          <footer className="mx-auto mt-auto w-full max-w-[1680px] px-4 pb-24 text-xs text-muted md:pb-6">
             <LegalLinks className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-3" />
           </footer>
         </AppProvider>
