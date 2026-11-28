@@ -9,6 +9,7 @@
 | Auth 설정 (`/auth/v1/settings`) | `disable_signup: true`, 익명 로그인 꺼짐, Email 공급자 켜짐. "Secure email change"는 공개 설정에 안 나와 소유자가 화면에서 확인 |
 | 회원 접근 (시연 계정, 로컬 웹) | 로그아웃 상태 `/news` → "회원 전용 화면". 로그인 후 뉴스 58건·알림·시장(11-27 종가) 정상, API 오류 0. 분석된 기사 상세에 AI 요약 표시(API `analysis` 있음) |
 | 파이프라인 | 관리자 키로 articles 조회 200 — 수집·분석·예측(GitHub Actions)은 잠금 영향 없음 |
+| **관리자 전용 계정** | 시연 계정(비밀번호 공유됨)을 관리자로 쓰지 않도록 `globebrief_admin` 생성(관리자 키 API, 승인 상태, 아이디 `profiles.username` 확인). 비밀번호는 무작위 생성해 이 PC `.env.test.local`(`ADMIN_USERNAME`·`ADMIN_PASSWORD`·`ADMIN_ID`)에만 저장, 로컬 `.env.local`에 `ADMIN_USER_IDS` 추가. 확인: 새 계정 role=admin·`/api/admin/users` 200·`/admin` 열림, 시연 계정 role=member·403 |
 | 남은 것 | 11/19·11/24 한국 예측이 07:20 실행 실패 → 늦은 GitHub 예약으로 저장돼 무효. 예측 단계 재시도 필요. Vercel에는 웹이 쓰지 않는 `AI_SERVICE_*`·`NEWS_*`를 넣지 않기 |
 
 ---
