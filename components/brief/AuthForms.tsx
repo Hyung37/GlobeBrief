@@ -2,7 +2,7 @@
 // 로그인 · 회원가입 화면 (Supabase Auth). 가입: 아이디·비밀번호·학교 이메일·이름·학번 + 필수 동의 → 관리자 승인 후 로그인.
 // 생년월일·성별은 선택 동의 시에만. 시연 모드에는 로그인이 없다.
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { login, signup, toast, useAccount } from "@/lib/client/account";
 import {
@@ -30,11 +30,9 @@ import { LOGIN_MAX_FAILURES } from "@/lib/auth/member";
 import { useApp } from "@/components/providers/AppProvider";
 
 /** 로그인 후 돌아갈 곳. 이 사이트 안의 경로만 허용 (외부 주소로 보내는 공격 방지) */
-function useNext() {
-  const sp = useSearchParams();
-  const n = sp.get("next") ?? "/";
-  return n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/";
-}
+/** 로그인 후에는 누구든 항상 메인 화면 (2026-11-28 결정 — 마지막 화면으로 돌아가지 않는다. 관리자 화면에서 로그아웃한 뒤
+ *  다른 계정으로 로그인하면 "관리자만 쓸 수 있는 화면"이 나오던 문제도 함께 없어진다) */
+const AFTER_LOGIN = "/";
 
 const input =
   "h-11 w-full rounded-xl bg-soft px-3.5 text-sm text-ink ring-1 ring-line outline-none transition placeholder:text-muted focus:bg-white focus:ring-2 focus:ring-accent aria-[invalid=true]:ring-bad";
@@ -191,7 +189,6 @@ export function LoginForm() {
   const acc = useAccount();
   const { t, errorText } = useApp();
   const router = useRouter();
-  const next = useNext();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -212,7 +209,7 @@ export function LoginForm() {
     try {
       await login(username, password, remember);
       toast(t("로그인했습니다", "Logged in"));
-      router.replace(next);
+      router.replace(AFTER_LOGIN);
     } catch (err) {
       if (err instanceof ApiClientError && err.code === "PENDING_APPROVAL") setPending(true);
       else if (err instanceof ApiClientError && err.code === "ACCOUNT_LOCKED") setLockedOut(true);
@@ -260,7 +257,7 @@ export function LoginForm() {
       </form>
       <p className="mt-5 text-center text-sm text-muted">
         {t("계정이 없나요?", "Don't have an account?")}{" "}
-        <Link href={`/signup${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-bold text-accent">
+        <Link href="/signup" className="font-bold text-accent">
           {t("회원가입", "Sign up")}
         </Link>
       </p>
@@ -296,7 +293,6 @@ export function SignupForm() {
   const acc = useAccount();
   const { t, lang, errorText } = useApp();
   const hints = signupHints(lang);
-  const next = useNext();
   const [f, setF] = useState({ username: "", password: "", confirm: "", schoolEmail: "", fullName: "", studentId: "", birthDate: "", gender: "" as Gender | "" });
   const [done, setDone] = useState(false);
   const [c, setC] = useState<Record<Consent, boolean>>({ agreeTerms: false, agreePrivacy: false, over14: false, agreeOptional: false });
@@ -512,7 +508,7 @@ export function SignupForm() {
       </form>
       <p className="mt-4 text-center text-sm text-muted">
         {t("이미 계정이 있나요?", "Already have an account?")}{" "}
-        <Link href={`/login${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-bold text-accent">
+        <Link href="/login" className="font-bold text-accent">
           {t("로그인", "Log in")}
         </Link>
       </p>

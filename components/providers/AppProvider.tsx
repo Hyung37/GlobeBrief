@@ -5,9 +5,8 @@ import type { Preferences } from "@/lib/contracts/domain";
 import { PUBLIC_DATA_MODE } from "@/lib/public-config";
 import { previewPersonalClient, livePersonalClient, type PersonalClient } from "@/lib/client/personal";
 import { ApiClientError } from "@/lib/client/api";
-import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { errorText as errorTextFor, translator, type Translate } from "@/lib/i18n";
-import { toast } from "@/lib/client/account";
+import { refreshAccount, toast, useAccount } from "@/lib/client/account";
 import { SESSION_NOTICE_COOKIE } from "@/lib/auth/session-mark";
 
 interface AppState {
@@ -48,55 +47,43 @@ function storeLang(l: Lang) {
   }
 }
 
-/**
- * Logged-out visitors have no Supabase session cookie, so skip /api/me/preferences (it would
- * answer 401 and show as a console error). Only a hint: the server still checks the session.
- */
-async function hasBrowserSession(mode: "demo" | "live"): Promise<boolean> {
-  if (mode === "demo") return true;
-  try {
-    const { data } = await getSupabaseBrowserClient().auth.getSession();
-    return data.session !== null;
-  } catch {
-    return true; // can't tell → ask the server as before
-  }
-}
-
 export function AppProvider({ children }: { children: ReactNode }) {
   const mode = PUBLIC_DATA_MODE;
   const personal = mode === "demo" ? previewPersonalClient : livePersonalClient;
   const [prefs, setPrefsState] = useState<Preferences>({ display_language: "ko", timezone: "Asia/Seoul" });
-  const [signedIn, setSignedIn] = useState<boolean | null>(mode === "demo" ? true : null);
   const [unread, setUnread] = useState(0);
   const [tick, setTick] = useState(0);
+  // 로그인 상태는 계정 상태(lib/client/account.ts) 하나만 따른다 (2026-11-28).
+  // 예전엔 여기서 페이지를 처음 열 때 한 번만 정해, 새로고침 없이 로그인하면 알림·피드가 "로그인이 필요합니다"로 남았다.
+  // 승인 대기 계정은 계정 상태에서 로그인 전과 같다(/api/auth/me가 user: null).
+  const acc = useAccount();
+  const signedIn: boolean | null = mode === "demo" ? true : acc.status === "loading" ? null : acc.status === "user";
 
   useEffect(() => {
-    let cancelled = false;
     const remembered = storedLang();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount
     if (remembered) setPrefsState((cur) => ({ ...cur, display_language: remembered }));
-    hasBrowserSession(mode)
-      .then((maybeSignedIn) => {
-        if (!maybeSignedIn) {
-          if (!cancelled) setSignedIn(false);
-          return null;
-        }
-        return personal.getPreferences();
-      })
+  }, []);
+
+  // 로그인되면(처음 열 때든, 새로고침 없이 로그인했든) 계정에 저장된 표시 언어 등을 불러온다
+  useEffect(() => {
+    if (!signedIn) return;
+    let cancelled = false;
+    personal
+      .getPreferences()
       .then((p) => {
-        if (!p) return;
         if (cancelled) return;
         setPrefsState(p);
         storeLang(p.display_language);
-        setSignedIn(true);
       })
       .catch((e) => {
-        if (!cancelled && e instanceof ApiClientError && e.status === 401) setSignedIn(false);
+        // 세션이 그 사이 끝났으면 계정 상태를 다시 맞춘다 (화면이 로그인 전으로 바뀜)
+        if (!cancelled && e instanceof ApiClientError && e.status === 401) void refreshAccount();
       });
     return () => {
       cancelled = true;
     };
-  }, [mode, personal]);
+  }, [personal, signedIn]);
 
   const refreshUnread = useCallback(() => setTick((t) => t + 1), []);
 
@@ -162,7 +149,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       timezone: prefs.timezone,
       setPrefs,
       signedIn,
-      unread,
+      unread: signedIn ? unread : 0, // 로그아웃하면 바로 0 (마지막 값을 남기지 않음)
       refreshUnread,
       t,
       errorText,

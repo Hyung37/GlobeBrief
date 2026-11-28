@@ -37,7 +37,7 @@ export function MemberGate({ children }: { children: ReactNode }) {
         )}
       </p>
       <div className="mt-5 flex gap-2">
-        <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="flex-1 rounded-xl bg-accent py-3 text-sm font-bold text-white">
+        <Link href="/login" className="flex-1 rounded-xl bg-accent py-3 text-sm font-bold text-white">
           {t("로그인", "Log in")}
         </Link>
         <Link href="/signup" className="flex-1 rounded-xl bg-white py-3 text-sm font-bold text-accent ring-1 ring-line">

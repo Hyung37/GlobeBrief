@@ -71,7 +71,7 @@ function SubscriberNotice({ signedIn }: { signedIn: boolean }) {
         t("지금 계정은 일반 요금제입니다. 구독 신청은 준비 중입니다.", "Your account is on the basic plan. Subscriptions are coming soon.")
       ) : (
         <>
-          <Link href="/login?next=%2F" className="font-semibold text-sky-300 underline">
+          <Link href="/login" className="font-semibold text-sky-300 underline">
             {t("로그인", "Log in")}
           </Link>{" "}
           {t("후 구독 계정에서 볼 수 있습니다.", "with a subscriber account to see them.")}

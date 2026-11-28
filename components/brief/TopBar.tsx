@@ -219,7 +219,6 @@ function AccountMenu() {
   const { t, lang, mode, errorText } = useApp();
   const acc = useAccount();
   const router = useRouter();
-  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -239,10 +238,9 @@ function AccountMenu() {
   if (mode === "demo") return null;
   if (acc.status === "loading") return <div className="skeleton ml-1 h-10 w-10 rounded-full" />;
   if (!acc.user) {
-    const next = pathname === "/login" || pathname === "/signup" ? "" : `?next=${encodeURIComponent(pathname)}`;
     return (
       <div className="ml-1 flex items-center gap-1.5">
-        <Link href={`/login${next}`} className="rounded-full px-3 py-2 text-sm font-bold text-ink-2 hover:bg-soft">
+        <Link href="/login" className="rounded-full px-3 py-2 text-sm font-bold text-ink-2 hover:bg-soft">
           {t("로그인", "Log in")}
         </Link>
         <Link href="/signup" className="hidden rounded-full bg-accent px-3.5 py-2 text-sm font-bold text-white hover:bg-accent/90 sm:block">
@@ -295,7 +293,8 @@ function AccountMenu() {
                 return;
               }
               toast(t("로그아웃했습니다", "Logged out"));
-              router.refresh();
+              // 로그아웃하면 메인 화면으로 (관리자·설정 같은 개인 화면에 머무르지 않게)
+              router.replace("/");
             }}
             className="block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-bad hover:bg-bad-soft"
           >

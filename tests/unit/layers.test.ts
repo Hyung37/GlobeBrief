@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { displayAltitude, isKoreanSatellite, parseTle, satPosition, satelliteLabel, satelliteModel } from "@/lib/layers/satellites";
-import { circleRing, damageRadiusKm, epicenterSize, haversineKm, normalizeUsgs, shakemapContourUrl } from "@/lib/layers/earthquakes";
+import { circleRing, damageRadiusKm, epicenterSize, haversineKm, normalizeUsgs, quakeHalo, shakemapContourUrl } from "@/lib/layers/earthquakes";
 
 // CelesTrak에서 받은 실제 ISS 궤도 자료 (기준 시각 2026-11-15 21:58 UTC)
 const ISS_TLE = `ISS (ZARYA)
@@ -95,6 +95,18 @@ describe("위성: 3D 모형 종류", () => {
     expect(isKoreanSatellite("GEO-KOMPSAT-2B")).toBe(true);
     expect(isKoreanSatellite("ARIRANG-5 (KOMPSAT-5)")).toBe(true);
     expect(isKoreanSatellite("ISS (ZARYA)")).toBe(false);
+  });
+});
+
+describe("지진: 진앙 흰 테두리 점", () => {
+  // 2026-11-28 버그: 테두리 점에 위도·경도가 없어 위치가 NaN → 지구본의 마우스 판별 거리 정렬이 깨져
+  // 지진 레이어를 켜면 나라를 경계선에서만 고를 수 있었다. 지구본에 넘기는 점은 모두 위도·경도가 숫자여야 한다
+  it("진앙과 같은 위도·경도를 가진다", () => {
+    const q = { id: "q", mag: 6.1, place: "x", time: "2026-11-27T00:00:00Z", lat: 36.5, lng: 141.2, depthKm: 10, url: "", detail: null, mmi: null, damage: null };
+    const h = quakeHalo(q);
+    expect(h).toMatchObject({ halo: true, lat: 36.5, lng: 141.2 });
+    expect(Number.isFinite(h.lat) && Number.isFinite(h.lng)).toBe(true);
+    expect(h.quake).toBe(q);
   });
 });
 

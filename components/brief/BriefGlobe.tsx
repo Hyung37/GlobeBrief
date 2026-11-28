@@ -8,7 +8,7 @@ import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { NUMERIC_TO_ALPHA2, COUNTRY_BY_CODE } from "@/lib/countries";
 import { focusAltitude, homeAltitude } from "@/lib/globe/zoom";
 import { sharpDayTexture, webglRendererName } from "@/lib/globe/texture";
-import { circleRing, epicenterSize, type QuakeWithZone } from "@/lib/layers/earthquakes";
+import { circleRing, epicenterSize, quakeHalo, type QuakeWithZone } from "@/lib/layers/earthquakes";
 import { displayAltitude, isKoreanSatellite, satelliteLabel, satelliteModel, satPosition, type SatPosition } from "@/lib/layers/satellites";
 import { flightSummary, type Flight } from "@/lib/layers/flights";
 import type { ConflictPoint, CountryViolence } from "@/lib/layers/conflicts";
@@ -58,7 +58,7 @@ export interface GlobeConflicts {
 type BattlePoint = ConflictPoint & { battle: true };
 const isBattle = (d: object): d is BattlePoint => "battle" in d;
 /** 진앙 점 아래 흰 테두리(조금 더 넓고 낮은 흰 원): 빨간 분쟁 나라 위에서도 진앙이 보이게 */
-type QuakeHalo = { halo: true; quake: QuakeWithZone };
+type QuakeHalo = ReturnType<typeof quakeHalo<QuakeWithZone>>;
 const isHalo = (d: object): d is QuakeHalo => "halo" in d;
 const HALO_PAD = 0.07;
 
@@ -532,7 +532,7 @@ export default function BriefGlobe({
   const polygons = useMemo<object[]>(() => (zones.length ? [...features, ...zones] : features), [features, zones]);
   // 진앙 점(+ 흰 테두리) + 전투 지점을 한 점 층에
   const points = useMemo<object[]>(() => {
-    const halos = quakes.map((quake): QuakeHalo => ({ halo: true, quake }));
+    const halos: QuakeHalo[] = quakes.map((quake) => quakeHalo(quake));
     const battles = conflicts?.points.length ? conflicts.points.map((p): BattlePoint => ({ ...p, battle: true })) : [];
     return [...halos, ...quakes, ...battles];
   }, [quakes, conflicts]);

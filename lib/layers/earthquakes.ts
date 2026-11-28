@@ -59,6 +59,9 @@ export function normalizeUsgs(feed: unknown): { items: Quake[]; generatedAt: str
 }
 
 /** 진앙 점 크기(지구본 점 반지름, 도). 규모를 눈으로 비교하기 위한 크기 */
+/** 진앙 점 아래 흰 테두리 점 (지구본 점 층에 넣는다 — 위도·경도가 없으면 위치가 NaN이 되어 마우스 판별이 깨진다) */
+export const quakeHalo = <Q extends Quake>(quake: Q) => ({ halo: true as const, quake, lat: quake.lat, lng: quake.lng });
+
 export function epicenterSize(mag: number): number {
   return 0.2 + Math.max(0, mag - 4) * 0.14;
 }
