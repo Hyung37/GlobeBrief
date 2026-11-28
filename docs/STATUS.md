@@ -1,3 +1,18 @@
+# STATUS — 2026-11-28
+
+## 2026-11-28 공개 배포 전 DB 잠금 적용·확인
+
+| 검사 | 결과 |
+| --- | --- |
+| SQL 적용 (프로젝트 소유자가 SQL Editor에서 순서대로) | `20261118120000_hide_article_text` → `20261118130000_drop_translated_text` → `20261118140000_member_approval`. DB 확인: 번역 본문 금지 제약 2개 생성, 남은 번역 본문 0건, `is_member()` 생성, `articles_read` = `status='visible' and is_member()`, anon의 articles select 권한 없음. `20261118000000_profile_plan`은 미적용(코드가 못 읽으면 free로 처리) |
+| 공개 키로 직접 요청 (로그인 없음) | articles·analysis_runs·article_localizations·article_matches·market_bars·predictions 모두 `42501` 권한 오류. 카탈로그(countries·entities)는 설계대로 공개 |
+| Auth 설정 (`/auth/v1/settings`) | `disable_signup: true`, 익명 로그인 꺼짐, Email 공급자 켜짐. "Secure email change"는 공개 설정에 안 나와 소유자가 화면에서 확인 |
+| 회원 접근 (시연 계정, 로컬 웹) | 로그아웃 상태 `/news` → "회원 전용 화면". 로그인 후 뉴스 58건·알림·시장(11-27 종가) 정상, API 오류 0. 분석된 기사 상세에 AI 요약 표시(API `analysis` 있음) |
+| 파이프라인 | 관리자 키로 articles 조회 200 — 수집·분석·예측(GitHub Actions)은 잠금 영향 없음 |
+| 남은 것 | 11/19·11/24 한국 예측이 07:20 실행 실패 → 늦은 GitHub 예약으로 저장돼 무효. 예측 단계 재시도 필요. Vercel에는 웹이 쓰지 않는 `AI_SERVICE_*`·`NEWS_*`를 넣지 않기 |
+
+---
+
 # STATUS — 2026-11-27
 
 ## 2026-11-27 전체 점검 (서버·보안 / 데이터·시세 / 화면) — 고친 것
