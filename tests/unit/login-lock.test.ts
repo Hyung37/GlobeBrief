@@ -16,10 +16,10 @@ describe(`로그인 잠금: ${LOGIN_MAX_FAILURES}번 틀리면 잠기고, 관리
     expect(loginLockOf(third)).toEqual({ failures: 3, locked: true });
     expect(third.locked_at).toBe("2026-11-26T00:05:00Z");
   });
-  it("성공·재설정하면 기록을 지운다 (다른 값은 그대로)", () => {
+  it("성공·재설정하면 기록을 지운다 — Supabase가 병합하므로 null로 보낸다 (다른 값은 그대로)", () => {
     const locked = { member_status: "approved", login_failures: 3, locked_at: "t" };
     const cleared = withLoginReset(locked);
-    expect(cleared).toEqual({ member_status: "approved" });
+    expect(cleared).toEqual({ member_status: "approved", login_failures: null, locked_at: null });
     expect(loginLockOf(cleared).locked).toBe(false);
   });
   it("숫자가 아닌 값은 0으로 본다 (사용자는 app_metadata를 못 고친다)", () => {

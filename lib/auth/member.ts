@@ -98,12 +98,13 @@ export function withLoginFailure(appMeta: Record<string, unknown> | null | undef
   return { ...(appMeta ?? {}), login_failures: failures, ...(failures >= LOGIN_MAX_FAILURES && { locked_at: now }) };
 }
 
-/** 로그인 성공·관리자 재설정: 틀린 기록을 지운다 */
+/**
+ * 로그인 성공·관리자 재설정·비밀번호 변경: 틀린 기록을 지운다.
+ * Supabase는 updateUserById의 app_metadata를 **병합**한다 — 키를 빼고 보내면 그대로 남고, null을 보내야 지워진다
+ * (2026-11-29 테스트 계정으로 확인: 키를 뺀 재설정 뒤에도 login_failures 3이 남아 계속 잠겨 있었다).
+ */
 export function withLoginReset(appMeta: Record<string, unknown> | null | undefined): Record<string, unknown> {
-  const rest = { ...(appMeta ?? {}) };
-  delete rest.login_failures;
-  delete rest.locked_at;
-  return rest;
+  return { ...(appMeta ?? {}), login_failures: null, locked_at: null };
 }
 
 /** 관리자가 이 계정의 비밀번호를 재설정할 수 있는지. 자기 계정은 설정 화면에서 바꾼다 */

@@ -37,7 +37,11 @@ export const POST = handler(async (req: Request) => {
     console.error("[change-password]", error.message);
     throw new ApiError(502, "AUTH_ERROR", "비밀번호를 바꾸지 못했습니다. 잠시 후 다시 시도해 주세요.", true);
   }
-  const others = await sb.auth.signOut({ scope: "others" });
+  // 관리자 키로 비밀번호를 바꾸면 Supabase가 이 기기를 포함한 모든 로그인을 끊는다(2026-11-29 확인) →
+  // 이 기기만 새 비밀번호로 다시 로그인한다. 다른 기기는 끊긴 채로 둔다. 로그인 유지 표시(쿠키)는 세션과 무관해 그대로 쓴다.
+  const again = await sb.auth.signInWithPassword({ email: acc.email, password: v.value.newPassword });
+  if (again.error) console.error("[change-password] sign in again", again.error.message);
+  const others = await sb.auth.signOut({ scope: "others" }); // 혹시 남은 다른 기기 세션도 끊는다
   if (others.error) console.error("[change-password] sign out others", others.error.message);
   return ok({ changed: true }, {}, { personal: true });
 });
