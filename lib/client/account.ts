@@ -6,7 +6,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { PublicUser, SignupRequest } from "../auth/rules";
 import { PUBLIC_DATA_MODE } from "../public-config";
 import { MAX_WATCH, toggleWatch, type Watchlist, type WatchKind } from "../watchlist";
-import { apiFetch, ApiClientError } from "./api";
+import { apiFetch, ApiClientError, onSessionLost } from "./api";
 
 export { stockCountry } from "../watchlist";
 export const MAX_COUNTRIES = MAX_WATCH.country;
@@ -34,7 +34,14 @@ function apply(d: Me) {
   emit(d.user ? { status: "user", user: d.user, countries: d.watchlist?.countries ?? [], stocks: d.watchlist?.stocks ?? [] } : { ...INITIAL, status: "guest" });
 }
 
+/** 지금 계정 상태 (화면 밖 코드·테스트용 — 화면은 useAccount) */
+export const accountSnapshot = (): Readonly<State> => state;
+
 let loading: Promise<void> | null = null;
+// 서버가 세션을 끝냈다고 답하면(401 UNAUTHENTICATED) 계정 상태를 다시 확인한다 → 로그인 전 화면으로
+onSessionLost(() => {
+  if (state.status === "user") void refreshAccount();
+});
 export function refreshAccount(): Promise<void> {
   if (PUBLIC_DATA_MODE === "demo") {
     emit({ ...INITIAL, status: "guest" });

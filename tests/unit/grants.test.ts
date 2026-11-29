@@ -127,7 +127,9 @@ describe("table grants (Data API exposure)", () => {
 
   it("news·analysis·market tables are members-only (approved accounts): anon nothing, authenticated select via is_member()", () => {
     const expected = ["analysis_runs", "article_countries", "article_entities", "article_localizations", "article_matches", "articles", "market_bars", "predictions"];
-    expect([...memberRead].sort()).toEqual(expected);
+    // 개인 표(자기 행 + 승인 회원, 20261129010000_personal_member_only.sql)는 rls-policies.test.ts에서 따로 본다
+    const personal = ["feed_items", "notifications"];
+    expect(memberRead.filter((t) => !personal.includes(t)).sort()).toEqual(expected);
     for (const t of expected) {
       expect(privsOf("anon", t).size, `anon ${t}`).toBe(0);
       expect([...privsOf("authenticated", t)], `authenticated ${t}`).toEqual(["select"]);
@@ -195,6 +197,14 @@ describe("table grants (Data API exposure)", () => {
     expect(after).toMatch(/grant update \(read_at\) on public\.notifications to authenticated;/);
     expect(after).toMatch(/grant update \(include_indirect, high_importance_only, notifications_enabled\) on public\.interests to authenticated;/);
     expect(after).toMatch(/grant update \(display_language, timezone\) on public\.profiles to authenticated;/);
+  });
+
+  it("login attempt counters (reserve/refund_login_attempt) are server-only: security definer, empty search_path, service_role only", () => {
+    for (const fn of ["reserve_login_attempt", "refund_login_attempt"]) {
+      expect(sql, fn).toContain(`create or replace function public.${fn}(p_user uuid, p_max int) returns int language plpgsql security definer set search_path = ''`);
+      expect(sql, fn).toContain(`revoke all on function public.${fn}(uuid, int) from public, anon, authenticated`);
+      expect(sql, fn).toContain(`grant execute on function public.${fn}(uuid, int) to service_role`);
+    }
   });
 
   it("signed-in users can call my_feed", () => {

@@ -20,9 +20,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function req(path: string, cookies: Record<string, string>) {
+function req(path: string, cookies: Record<string, string>, extra: Record<string, string> = {}, method = "GET") {
   return new NextRequest(`https://globebrief.test${path}`, {
-    headers: { cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join("; ") },
+    method,
+    headers: { cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join("; "), ...extra },
   });
 }
 /** 응답이 브라우저에 지우라고 한 쿠키 / 새로 쓴 쿠키 */
@@ -73,6 +74,39 @@ describe("proxy: 로그인 유지 기간 (오래 안 쓰면 로그아웃)", () =
     const old = await writeMark({ remember: false, admin: false, seen: now() - 600 }, SECRET);
     const res = await proxy(req("/news", { [AUTH]: session, [SESSION_COOKIE]: old }));
     expect(written(res, SESSION_COOKIE)).not.toMatch(/Max-Age|Expires/i);
+  });
+
+  // 코드 검토(2026-11-29): 화면이 뒤에서 1분마다 알림을 확인하고 지진·비행기를 새로 받을 때마다 사용 시각이 고쳐져,
+  // 공용 PC에 켜 둔 채 떠나도 "오래 안 쓰면 로그아웃"이 끝내 일어나지 않았다. 사람이 한 일(화면 이동·저장 같은 쓰기)만 센다.
+  it("화면이 뒤에서 보내는 조회(알림 확인 등)는 사용으로 치지 않는다", async () => {
+    const old = await writeMark({ remember: false, admin: false, seen: now() - 600 }, SECRET);
+    const bg = { "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" };
+    for (const path of ["/api/me/notifications?limit=50", "/api/layers/earthquakes", "/api/layers/flights"]) {
+      const res = await proxy(req(path, { [AUTH]: session, [SESSION_COOKIE]: old }, bg));
+      expect(written(res, SESSION_COOKIE), path).toBeUndefined();
+    }
+    // 화면 미리 받기(prefetch)도 사람이 한 일이 아니다
+    const pre = await proxy(req("/news", { [AUTH]: session, [SESSION_COOKIE]: old }, { ...bg, rsc: "1", "next-router-prefetch": "1" }));
+    expect(written(pre, SESSION_COOKIE)).toBeUndefined();
+  });
+
+  it("화면 이동(주소 열기·화면 안 이동)과 저장 같은 쓰기는 사용으로 친다", async () => {
+    const old = await writeMark({ remember: false, admin: false, seen: now() - 600 }, SECRET);
+    const cases: [string, Record<string, string>, string][] = [
+      ["/news", { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" }, "GET"],
+      ["/feed", { "sec-fetch-mode": "cors", rsc: "1" }, "GET"],
+      ["/api/me/notifications/read-all", { "sec-fetch-mode": "cors" }, "POST"],
+    ];
+    for (const [path, headers, method] of cases) {
+      const res = await proxy(req(path, { [AUTH]: session, [SESSION_COOKIE]: old }, headers, method));
+      expect(written(res, SESSION_COOKIE), `${method} ${path}`).toBeTruthy();
+    }
+  });
+
+  it("뒤에서 보내는 조회라도 한도를 넘었으면 로그아웃한다", async () => {
+    const stale = await writeMark({ remember: false, admin: false, seen: now() - IDLE_LIMIT_SEC.normal - 60 }, SECRET);
+    const res = await proxy(req("/api/me/notifications", { [AUTH]: session, [SESSION_COOKIE]: stale }, { "sec-fetch-mode": "cors" }));
+    expect(cleared(res, AUTH)).toBe(true);
   });
 
   it("시연 모드는 검사하지 않는다", async () => {

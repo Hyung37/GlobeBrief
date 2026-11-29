@@ -14,6 +14,18 @@ export const SIGNUP_LIMITS = {
   maxPending: 200,
 } as const;
 
+/**
+ * 로그인 시도 제한 (2026-11-29 코드 검토). 없을 때는 아무 아이디로 계속 보내면 Supabase가 우리 서버 IP의 로그인을 막아
+ * 모든 회원이 로그인하지 못했다. 서버 메모리라 서버마다 따로 센다 — 계정별 3회 잠금(DB, 모든 서버 공통)이 최종 방어선.
+ */
+export const LOGIN_LIMITS = {
+  /** 같은 IP: 10분에 20번 (여러 사람이 같은 학교 네트워크를 써도 넉넉하게) */
+  perIp: 20,
+  /** 같은 아이디: 10분에 10번 (여러 IP에서 한 아이디를 노리는 것) */
+  perUsername: 10,
+  windowMs: 10 * 60_000,
+} as const;
+
 export interface RateLimiter {
   /** 한 번 시도. 막히면 ok:false와 다시 시도할 수 있을 때까지의 초 */
   hit(key: string, now?: number): { ok: boolean; retryAfterSec: number };

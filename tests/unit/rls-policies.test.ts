@@ -65,3 +65,18 @@ describe("RLS policy expressions", () => {
     expect(policies.get("analysis_read")).toMatch(/latest_analysis_id = analysis_runs\.id/);
   });
 });
+
+// 코드 검토(2026-11-29): 승인 대기 계정도 Supabase에 직접 로그인하면(공개 키) 개인 표 정책이 "자기 행"만 봐서
+// 관심 대상을 넣고, 회원 전용 AI 설명이 담긴 알림(reason_snapshot)·피드를 읽을 수 있었다.
+// 회원 전용 내용을 만들거나 읽는 정책에는 승인 여부(is_member)를 함께 건다. 지우기는 막지 않는다(자기 기록 정리).
+describe("personal tables: pending accounts cannot add interests or read member-only alerts/feed", () => {
+  const p = effectivePolicies();
+  it.each(["interests_ins", "interests_upd", "notif_sel", "notif_upd", "feed_sel", "watchlist_ins"])("%s requires an approved member", (name) => {
+    expect(p.get(name), name).toBeDefined();
+    expect(p.get(name)).toMatch(/is_member\(\)/);
+    expect(p.get(name)).toMatch(/auth\.uid\(\) = user_id/);
+  });
+  it.each(["interests_del", "watchlist_del"])("%s still lets anyone remove their own rows", (name) => {
+    expect(p.get(name)).not.toMatch(/is_member/);
+  });
+});

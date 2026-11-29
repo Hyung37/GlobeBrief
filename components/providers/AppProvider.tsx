@@ -87,7 +87,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const refreshUnread = useCallback(() => setTick((t) => t + 1), []);
 
-  // 오래 안 써서 서버(proxy.ts)가 로그아웃시켰으면 한 번 알려 준다 (안내 쿠키는 읽고 바로 지움)
+  // 오래 안 써서 서버(proxy.ts)가 로그아웃시켰으면 한 번 알려 준다 (안내 쿠키는 읽고 바로 지움).
+  // 열 때뿐 아니라 화면을 켜 둔 채 로그인 상태가 바뀔 때도 확인한다 (알림 확인 요청이 401을 받아 계정 상태가 바뀐 경우)
   useEffect(() => {
     if (mode !== "live" || !new RegExp(`(?:^|;\\s*)${SESSION_NOTICE_COOKIE}=idle`).test(document.cookie)) return;
     document.cookie = `${SESSION_NOTICE_COOKIE}=; Max-Age=0; path=/`;
@@ -97,7 +98,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         "You were logged out after a long time without use. Please log in again.",
       ),
     );
-  }, [mode]);
+  }, [mode, signedIn]);
 
   // Poll for new notifications; pause while the tab is hidden (TRD §1.2).
   useEffect(() => {

@@ -45,6 +45,21 @@ export function sessionVerdict(m: SessionMark | null, nowSec: number): SessionVe
   return idle >= TOUCH_EVERY_SEC ? "touch" : "ok";
 }
 
+/**
+ * 이 요청이 "사람이 쓴 것"인지 (사용 시각을 고칠지). 2026-11-29 코드 검토: 화면이 뒤에서 1분마다 알림을 확인하고
+ * 지진·비행기를 새로 받을 때마다 사용 시각이 고쳐져, 켜 둔 채 떠나면 "오래 안 쓰면 로그아웃"이 끝내 일어나지 않았다.
+ * - 쓰기(POST·PATCH·DELETE…): 저장·로그인 같은 사람의 동작
+ * - 주소를 열거나 새로 고침(Sec-Fetch-Mode: navigate), 화면 안 이동(RSC 요청, 미리 받기 제외)
+ * - Sec-Fetch-Mode가 없는 오래된 브라우저·도구: 예전처럼 사용으로 본다
+ * 뒤에서 보내는 조회(fetch GET)는 세지 않는다. 로그아웃(한도 초과) 검사는 모든 요청에서 그대로 한다.
+ */
+export function countsAsActivity(method: string, headers: Pick<Headers, "get">): boolean {
+  if (method !== "GET" && method !== "HEAD") return true;
+  const mode = headers.get("sec-fetch-mode");
+  if (!mode || mode === "navigate") return true;
+  return headers.get("rsc") !== null && headers.get("next-router-prefetch") === null;
+}
+
 export const cookieOptions = (m: Pick<SessionMark, "remember" | "admin">) => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",

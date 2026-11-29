@@ -18,7 +18,7 @@ import type {
 import { MAX_INTERESTS_PER_USER } from "../contracts/domain";
 import { normalizeAlias } from "../pipeline/aliases";
 import { decodeCursor, encodeCursor } from "./cursor";
-import { likePattern, NEWS_SEARCH_CANDIDATES, pageSearchHits, type SearchHit } from "../news-search";
+import { likePattern, NEWS_SEARCH_CANDIDATES, olderThan, pageSearchHits, type SearchHit } from "../news-search";
 import type { HistoryRange, Page, PersonalRepository, PublicRepository } from "./types";
 import { toggleWatch, type Watchlist, type WatchKind } from "../watchlist";
 import { analysisView } from "./views";
@@ -197,20 +197,25 @@ async function searchNews(
     .select(p.country ? "id,first_seen_at,filter:article_countries!inner(country_code,role)" : "id,first_seen_at")
     .or(`title.ilike.${pat},text.ilike.${pat}`)
     .order("first_seen_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(NEWS_SEARCH_CANDIDATES);
+  // 쪽 위치(수집 시각, id)보다 오래된 것부터 후보를 받는다 — 두 번째 or는 검색어 or와 AND로 묶인다(PostgREST, 2026-11-29 확인)
+  if (p.after) a = a.or(olderThan(p.after));
   if (p.category) a = a.eq("category", p.category);
   if (p.country) a = a.eq("filter.country_code", p.country).neq("filter.role", "background");
   let b = sb
     .from("article_localizations")
     .select(
       p.country
-        ? "article_id,article:articles!inner(first_seen_at,category,filter:article_countries!inner(country_code,role))"
-        : "article_id,article:articles!inner(first_seen_at,category)",
+        ? "article_id,article:articles!inner(id,first_seen_at,category,filter:article_countries!inner(country_code,role))"
+        : "article_id,article:articles!inner(id,first_seen_at,category)",
     )
     .ilike("translated_title", likePattern(p.query))
     // 기사 수집 시각 최신순으로 후보를 받는다 (정렬이 없으면 아무 400개 — 실제로 가장 오래된 기사부터 왔다, 2026-11-29)
     .order("article(first_seen_at)", { ascending: false })
+    .order("article(id)", { ascending: false })
     .limit(NEWS_SEARCH_CANDIDATES);
+  if (p.after) b = b.or(olderThan(p.after), { referencedTable: "article" });
   if (p.category) b = b.eq("article.category", p.category);
   if (p.country) b = b.eq("article.filter.country_code", p.country).neq("article.filter.role", "background");
   const [ra, rb] = await Promise.all([a, b]);
@@ -218,7 +223,9 @@ async function searchNews(
   const fromTitles = must<{ article_id: string; article: { first_seen_at: string } | null }[]>(rb as never)
     .filter((r) => r.article)
     .map((r): SearchHit => ({ id: r.article_id, first_seen_at: r.article!.first_seen_at }));
-  const { ids, next } = pageSearchHits(fromArticles, fromTitles, p.after, p.limit);
+  // 후보 상한을 다 채운 쪽은 더 오래된 기사가 남아 있을 수 있다 — 그쪽의 마지막 후보까지만 이번 쪽에 넣는다
+  const capped = { a: ((ra as { data: unknown[] | null }).data?.length ?? 0) >= NEWS_SEARCH_CANDIDATES, b: ((rb as { data: unknown[] | null }).data?.length ?? 0) >= NEWS_SEARCH_CANDIDATES };
+  const { ids, next } = pageSearchHits(fromArticles, fromTitles, p.after, p.limit, capped);
   const cards = await cardsByIds(sb, ids);
   return { items: ids.map((id) => cards.get(id)).filter((c): c is ArticleCard => !!c), next_cursor: next ? encodeCursor(next) : null };
 }

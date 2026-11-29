@@ -28,8 +28,12 @@ const DEFAULT_ACD_VERSION = "26.1";
 /** 최근 사건 후보판: 분기판(1~9월) + 월간판(10월). 매달 새 판이 나오므로 환경 변수로 바꾼다 */
 const DEFAULT_CANDIDATE_VERSIONS = "26.01.26.09,26.0.10";
 const PAGE_SIZE = 1000;
-/** 한 번 요청에 기다리는 시간. UCDP는 1,000건 한 쪽에 20~30초 걸린다 (2026-11-28 실측 — 예전 20초는 자주 끊겼다) */
-const REQUEST_TIMEOUT_MS = 60_000;
+/**
+ * 한 번 요청에 기다리는 시간. UCDP는 1,000건 한 쪽에 20~50초 걸린다 (2026-11-28·29 실측 — 예전 20초는 자주 끊겼다).
+ * 배포 함수 한도(app/api/layers/conflicts/route.ts maxDuration 60초)보다 짧게 둬서, 늦으면 플랫폼 시간 초과 대신
+ * 나라 칠하기 + 한국어 오류가 먼저 뜨게 한다 (나라 자료와 최근 사건은 동시에 받는다).
+ */
+export const REQUEST_TIMEOUT_MS = 50_000;
 /** 사건(GED)은 앞의 이 쪽 수를 동시에 받는다 (보통 판마다 2~3쪽). 나라별 연간 자료는 1쪽 */
 const EVENT_PAGES_AT_ONCE = 4;
 /** 판 하나에서 받을 최대 쪽 수 (예상보다 자료가 많아도 호출이 끝없이 늘지 않게) */
@@ -150,16 +154,14 @@ function summarizeEvents(events: ConflictEvent[], from: string): EventsSummary {
 
 // 서버 메모리는 짧게(10분): 자료는 공유 캐시에 있고, 최근 사건 실패가 한 서버에 오래 남지 않게
 const loadConflicts = cached<ConflictsResponse>(10 * 60_000, 10 * 60_000, async () => {
+  // 최근 사건을 먼저 시작해 두고 나라 자료와 동시에 받는다 (차례로 받으면 첫 로딩이 함수 한도 60초에 걸렸다, 2026-11-29)
+  const eventsLoad = loadEvents().then(
+    (summary) => ({ summary, error: null as string | null }),
+    (e: unknown) => ({ summary: summarizeEvents([], eventsFrom(new Date())), error: e instanceof Error ? e.message : String(e) }),
+  );
   const { version, year, countries, unmapped } = await loadCountries();
   const versions = candidateVersions();
-  let summary: EventsSummary;
-  let eventsError: string | null = null;
-  try {
-    summary = await loadEvents();
-  } catch (e) {
-    eventsError = e instanceof Error ? e.message : String(e);
-    summary = summarizeEvents([], eventsFrom(new Date()));
-  }
+  const { summary, error: eventsError } = await eventsLoad;
   const { points, byCountry, ...counts } = summary;
   return {
     source: "UCDP",

@@ -127,6 +127,37 @@ describe("UCDP 분쟁 레이어 서버", () => {
     expect(res.events.error).not.toMatch(/aborted/);
   });
 
+  // 코드 검토(2026-11-29): 나라 자료(20~30초)를 다 받은 뒤에야 최근 사건(20~30초)을 받기 시작해 첫 로딩이 배포 함수 한도(60초)에
+  // 걸렸고, 그때는 한국어 오류 대신 플랫폼의 시간 초과가 떴다. 둘을 동시에 시작하고, 요청 한 번의 대기는 한도보다 짧게 둔다.
+  it("나라 자료와 최근 사건을 동시에 받기 시작한다", async () => {
+    let eventsStarted = false;
+    let countriesFinishedBeforeEvents = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(input);
+        if (url.pathname.includes("organizedviolencecy")) {
+          // 최근 사건 요청이 시작될 때까지 기다린다 (차례로 받으면 끝내 시작되지 않으므로 잠시 뒤 포기)
+          for (let i = 0; i < 50 && !eventsStarted; i++) await new Promise((r) => setTimeout(r, 2));
+          countriesFinishedBeforeEvents = !eventsStarted;
+          return new Response(JSON.stringify(page([cy(369, 90000)])), { status: 200 });
+        }
+        eventsStarted = true;
+        return new Response(JSON.stringify(page([battle(1)])), { status: 200 });
+      }),
+    );
+    const res = await load();
+    expect(countriesFinishedBeforeEvents).toBe(false);
+    expect(res.countries.map((c) => c.code)).toEqual(["UA"]);
+    expect(res.points.length).toBe(1);
+  });
+
+  it("요청 한 번의 대기 시간은 배포 함수 한도(60초)보다 짧다 — 우리 한국어 오류가 먼저 뜨게", async () => {
+    const svc = await import("@/lib/layers/conflicts-service");
+    const route = await import("@/app/api/layers/conflicts/route");
+    expect(svc.REQUEST_TIMEOUT_MS).toBeLessThanOrEqual(route.maxDuration * 1000 - 8_000);
+  });
+
   it("토큰을 거절하면 그 이유를 알린다", async () => {
     mockFetch(() => ({ status: 401 }));
     await expect(load()).rejects.toMatchObject({ code: "UPSTREAM_ERROR", message: expect.stringMatching(/토큰/) });

@@ -340,6 +340,9 @@ export default function BriefGlobe({
     [quakes],
   );
   const ref = useRef<GlobeMethods | undefined>(undefined);
+  // 정리할 때 쓸 지구본·이벤트 (2026-11-29): React는 화면에서 내릴 때 ref를 정리 함수보다 먼저 비워서,
+  // 정리 함수에서 ref.current를 읽으면 늘 비어 있어 WebGL 컨텍스트를 놓아주지 못했다(여닫을수록 쌓임). 준비될 때 따로 잡아 둔다.
+  const mounted = useRef<{ globe: GlobeMethods; onLost: (ev: Event) => void } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const clouds = useRef<Mesh | null>(null);
   const pending = useRef<GlobeCommand | null>(null);
@@ -425,10 +428,12 @@ export default function BriefGlobe({
     const renderer = g.renderer();
     const small = window.innerWidth < 1024;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.domElement.addEventListener("webglcontextlost", (ev) => {
+    const onLost = (ev: Event) => {
       ev.preventDefault();
       onFailure(tRef.current("WebGL 컨텍스트가 손실되었습니다.", "The WebGL context was lost."));
-    });
+    };
+    renderer.domElement.addEventListener("webglcontextlost", onLost);
+    mounted.current = { globe: g, onLost };
     renderer.domElement.setAttribute("aria-hidden", "true");
     g.pointOfView(home(), 0);
     ready.current = true;
@@ -510,13 +515,16 @@ export default function BriefGlobe({
       material.map?.dispose();
       material.bumpMap?.dispose();
       material.specularMap?.dispose();
-      // 지구본은 크기를 잰 뒤에 그려져 처음에는 ref가 비어 있다 — 정리할 때 읽는다
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- 일부러 정리 시점의 지구본을 쓴다
-      const g = ref.current;
-      g?.pauseAnimation();
-      const renderer = g?.renderer();
-      renderer?.dispose();
-      renderer?.forceContextLoss(); // 둘러보기를 여닫을 때 WebGL 컨텍스트가 쌓이지 않게
+      // 준비될 때 잡아 둔 지구본으로 정리한다 (이 시점의 ref.current는 React가 이미 비웠다)
+      const m2 = mounted.current;
+      mounted.current = null;
+      if (m2) {
+        m2.globe.pauseAnimation();
+        const renderer = m2.globe.renderer();
+        renderer.domElement.removeEventListener("webglcontextlost", m2.onLost); // 일부러 놓는 것은 오류로 알리지 않게 먼저 뗀다
+        renderer.dispose();
+        renderer.forceContextLoss(); // 둘러보기·화면 이동으로 여닫을 때 WebGL 컨텍스트가 쌓이지 않게
+      }
     };
   }, [material]);
 

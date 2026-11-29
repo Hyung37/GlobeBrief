@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { cookieOptions, readMark, SESSION_COOKIE, SESSION_NOTICE_COOKIE, sessionSecret, sessionVerdict, writeMark } from "@/lib/auth/session-mark";
+import { cookieOptions, countsAsActivity, readMark, SESSION_COOKIE, SESSION_NOTICE_COOKIE, sessionSecret, sessionVerdict, writeMark } from "@/lib/auth/session-mark";
 
 /** 세션 갱신(Supabase getUser)이 필요한 개인 화면·API — 그 밖의 요청은 로그인 유지 기간만 본다(네트워크 호출 없음) */
 const REFRESH_PATHS = ["/api/me", "/api/admin", "/admin", "/feed", "/interests", "/notifications", "/settings", "/login", "/auth"];
@@ -65,7 +65,8 @@ export async function proxy(request: NextRequest) {
     await supabase().auth.getUser();
     response.headers.set("Cache-Control", "private, no-store");
   }
-  if (verdict === "touch" && mark && secret) {
+  // 사용 시각은 사람이 한 일만 고친다 — 화면이 뒤에서 보내는 조회(알림 확인·레이어 갱신)는 세지 않는다
+  if (verdict === "touch" && mark && secret && countsAsActivity(request.method, request.headers)) {
     const next = { ...mark, seen: now };
     const value = await writeMark(next, secret); // 먼저 만든 뒤 (기다리는 사이 응답이 바뀌어도) 마지막 응답에 붙인다
     response.cookies.set(SESSION_COOKIE, value, cookieOptions(next));
