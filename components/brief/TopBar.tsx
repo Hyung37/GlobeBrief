@@ -360,11 +360,18 @@ export function TopBar() {
                 key={n.href}
                 href={n.href}
                 aria-current={active(n.href) ? "page" : undefined}
-                className={`flex items-center border-b-2 px-3 text-[15px] font-bold transition ${
-                  active(n.href) ? "border-accent text-accent" : "border-transparent text-ink-2 hover:text-ink"
+                // 마우스를 올리면: 글자 뒤 옅은 배경 + 파란 글자 + 옅은 밑줄 미리보기 (고른 메뉴는 진한 밑줄 그대로, 2026-11-30)
+                className={`group flex items-center border-b-2 px-1 text-[15px] font-bold transition-colors outline-none ${
+                  active(n.href) ? "border-accent text-accent" : "border-transparent text-ink-2 hover:border-accent/35 hover:text-accent focus-visible:border-accent/35 focus-visible:text-accent"
                 }`}
               >
-                {n[lang]}
+                <span
+                  className={`rounded-lg px-2.5 py-1.5 transition-colors group-focus-visible:ring-2 group-focus-visible:ring-accent/50 ${
+                    active(n.href) ? "" : "group-hover:bg-accent-soft group-focus-visible:bg-accent-soft"
+                  }`}
+                >
+                  {n[lang]}
+                </span>
               </Link>
             ))}
           </nav>

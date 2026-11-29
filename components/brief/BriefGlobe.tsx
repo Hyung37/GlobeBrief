@@ -7,6 +7,8 @@ import { Color, Mesh, MeshPhongMaterial, SphereGeometry, SRGBColorSpace, Texture
 import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { NUMERIC_TO_ALPHA2, COUNTRY_BY_CODE } from "@/lib/countries";
 import { focusAltitude, homeAltitude } from "@/lib/globe/zoom";
+import { CAP_RESOLUTION_DEG, GROUND_ALT, pointAltitude } from "@/lib/globe/layer-height";
+import { groundPolygons, type GroundTier } from "./globeGroundLayer";
 import { sharpDayTexture, webglRendererName } from "@/lib/globe/texture";
 import { circleRing, epicenterSize, rippleRadiusDeg, type QuakeWithZone } from "@/lib/layers/earthquakes";
 import { displayAltitude, isKoreanSatellite, satelliteLabel, satelliteModel, satPosition, type SatPosition } from "@/lib/layers/satellites";
@@ -177,20 +179,20 @@ const MAP_URL = "/data/countries-globe.json";
 /** 구름 최대 불투명도: 너무 진하면 땅이 뿌옇게 가려진다 */
 const CLOUD_OPACITY = 0.45;
 /**
- * 지표면 위 높이(지구 반지름 = 1). 국경 층이 높이 뜰수록 비스듬히 볼 때 지구 사진과 어긋나 보이므로(시차)
- * 땅에 바짝 붙인다. 선택한 나라는 구름이 보일 때만 구름(1.006) 바로 위로 올려 가리지 않게 하고,
- * 가까이 가서 구름이 걷히면 다시 땅에 붙인다(selectedLow).
- * 순서(가까이): 나라 < 선택한 나라 < 피해 범위 원 < 점(진앙·분쟁 사건)
- * 순서(멀리, 구름이 보일 때): 나라 < 피해 범위 원 < 구름 < 선택한 나라 < 점
- * 점은 늘 맨 위 — 마우스는 위에 있는 것에 먼저 닿는다. 예전엔 점(0.0008)이 나라 면(0.0015) 아래에 깔려
- * 나라 위의 지진·분쟁 점을 고를 수 없었다(바다 위만 됨, 2026-11-28). 점은 땅에서 솟은 기둥이 아니라 그 높이에 띄운
- * 납작한 원판이다(globeMarkers.ts — 기둥이면 높이만큼 탑처럼 보였다)
+ * 나라를 골랐을 때 구름 최대 불투명도. 예전엔 고른 나라를 구름(1.006) 위로 띄웠는데, 그만큼 높으면 비스듬히 볼 때
+ * 지구 사진과 크게 어긋났다(칠레가 바다 쪽으로 밀려 보임, 2026-11-30). 이제 고른 나라는 땅에 붙여 두고 구름을 옅게 한다.
  */
-const ALT = { country: 0.0015, selectedLow: 0.002, zone: 0.0025, pointLow: 0.0032, selected: 0.0068, pointHigh: 0.0074 };
-/** 카메라 높이별 구름 불투명도: 가까이 갈수록 걷어 선택한 나라가 잘 보이게 */
-const cloudOpacity = (cameraAlt: number) => Math.max(0, Math.min(CLOUD_OPACITY, (cameraAlt - 0.35) / 1.4));
-/** 다각형 면을 나누는 간격(도). 촘촘해야 낮게 붙인 면이 둥근 지구 표면 아래로 파고들지 않는다 (기본 5°) */
-const CAP_RESOLUTION = 2;
+const SELECTED_CLOUD_OPACITY = 0.12;
+/**
+ * 지표면 위 높이(지구 반지름 = 1, lib/globe/layer-height.ts). 나라·고른 나라·피해 범위 원은 땅에 붙인다(1km 미만) —
+ * 띄우면 비스듬히 볼 때 지구 사진과 어긋났다(시차, 2026-11-30). 땅과의 깜빡임은 깊이 보정(globeGroundLayer.ts)이 막는다.
+ * 점(진앙·분쟁 사건)은 나라 면보다 위(마우스가 먼저 닿게), 가까이 갈수록 낮추고, 구름이 보일 때만 구름(1.006) 위로(아래 값).
+ * 순서: 나라 < 고른 나라 < 피해 범위 원 < (구름 — 나라를 고르면 옅게) < 점
+ * 점은 땅에서 솟은 기둥이 아니라 그 높이에 띄운 납작한 원판이다(globeMarkers.ts — 기둥이면 높이만큼 탑처럼 보였다)
+ */
+const ALT_ABOVE_CLOUDS = { pointHigh: 0.0074 };
+/** 카메라 높이별 구름 불투명도: 가까이 갈수록 걷어 땅이 잘 보이게 (나라를 골랐으면 최대값을 낮춘다) */
+const cloudOpacity = (cameraAlt: number, max = CLOUD_OPACITY) => Math.max(0, Math.min(max, (cameraAlt - 0.35) / 1.4));
 /** 마우스와 비행기 사이 화면 거리(픽셀)가 이 안이면 그 비행기를 강조·선택한다. 손가락으로 누를 때는 더 넉넉하게 */
 const HOVER_PX = 14;
 const TAP_PX = 24;
@@ -346,6 +348,16 @@ export default function BriefGlobe({
   const mounted = useRef<{ globe: GlobeMethods; onLost: (ev: Event) => void } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const clouds = useRef<Mesh | null>(null);
+  /** 고른 나라 (그리는 고리에서 깊이 보정 층을 정할 때) */
+  const selectedRef = useRef(selected);
+  /** 지금 카메라 높이와 구름 최대 불투명도 (나라를 골랐으면 옅게) — 구름을 새로 만들거나 고른 나라가 바뀔 때 쓴다 */
+  const camAlt = useRef(2.2);
+  const cloudMax = useRef(selected ? SELECTED_CLOUD_OPACITY : CLOUD_OPACITY);
+  useEffect(() => {
+    selectedRef.current = selected;
+    cloudMax.current = selected ? SELECTED_CLOUD_OPACITY : CLOUD_OPACITY;
+    (clouds.current?.material as MeshPhongMaterial | undefined)?.setValues({ opacity: cloudOpacity(camAlt.current, cloudMax.current) });
+  }, [selected]);
   const pending = useRef<GlobeCommand | null>(null);
   const ready = useRef(false);
   /** 지구본이 화면에 있는 동안 true (늦게 도착한 사진을 버리는 데 쓴다) */
@@ -487,7 +499,7 @@ export default function BriefGlobe({
         if (!alive.current) return alpha.dispose();
         const mesh = new Mesh(
           new SphereGeometry(g.getGlobeRadius() * 1.006, 96, 96),
-          new MeshPhongMaterial({ color: "#ffffff", alphaMap: prep(alpha), transparent: true, opacity: CLOUD_OPACITY, depthWrite: false }),
+          new MeshPhongMaterial({ color: "#ffffff", alphaMap: prep(alpha), transparent: true, opacity: cloudOpacity(camAlt.current, cloudMax.current), depthWrite: false }),
         );
         g.scene().add(mesh);
         clouds.current = mesh;
@@ -498,8 +510,13 @@ export default function BriefGlobe({
   useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let raf = 0;
+    let frame = 0;
+    const tierOf = (f: unknown): GroundTier => (isZone(f as object) ? "zone" : (f as CountryFeature | undefined)?.code === selectedRef.current ? "selected" : "country");
     const tick = () => {
       if (clouds.current && !reduce) clouds.current.rotation.y += 0.00012;
+      // 나라 면·국경선을 땅에 붙여 그리는 깊이 보정 — 새로 생긴 나라 객체·고른 나라 변화를 잠깐마다(약 0.25초) 반영
+      const g = ref.current;
+      if (g && ++frame % 15 === 0) groundPolygons(g.scene(), tierOf);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -533,8 +550,9 @@ export default function BriefGlobe({
   // 카메라 높이(0.1 단위로 반올림). 진앙 점을 확대할수록 작게 그려 피해 범위 원이 점에 가리지 않게 한다
   const [povAlt, setPovAlt] = useState(2.2);
   const onZoom = useCallback((pov: { altitude: number }) => {
+    camAlt.current = pov.altitude;
     const m = clouds.current?.material as MeshPhongMaterial | undefined;
-    m?.setValues({ opacity: cloudOpacity(pov.altitude) });
+    m?.setValues({ opacity: cloudOpacity(pov.altitude, cloudMax.current) });
     const a = Math.round(pov.altitude * 10) / 10;
     setPovAlt((prev) => (prev === a ? prev : a));
   }, []);
@@ -588,9 +606,8 @@ export default function BriefGlobe({
     [selected, hot, sup, violence],
   );
   const far = cloudOpacity(povAlt) > 0.05; // 구름이 보일 만큼 멀리서 볼 때
-  const selectedAlt = far ? ALT.selected : ALT.selectedLow;
-  // 점(진앙·분쟁 사건)은 나라·선택한 나라·피해 범위 원보다 늘 위 (구름이 보일 때만 바뀐다 — 그때만 다시 계산)
-  const pointAlt = far ? ALT.pointHigh : ALT.pointLow;
+  // 점(진앙·분쟁 사건)은 나라 면보다 늘 위, 가까이 갈수록 낮춘다 (카메라 높이 0.1 단위로만 바뀜 — 그때만 다시 계산)
+  const pointAlt = useMemo(() => (far ? ALT_ABOVE_CLOUDS.pointHigh : pointAltitude(povAlt)), [far, povAlt]);
 
   // ── 지진 물결: 진앙에서 동심원이 주기적으로 퍼진다 (분쟁 사건은 멈춘 점 — 겹쳐도 구분되게, 2026-11-28) ──
   // 물결은 지구본 라이브러리가 마우스 대상에서 빼므로(rings) 나라·점 고르기를 막지 않는다.
@@ -601,8 +618,8 @@ export default function BriefGlobe({
   const rippleSpeed = useCallback((d: object) => rippleRadius(d) / RIPPLE_SEC, [rippleRadius]);
   const rippleAltitude = useCallback(() => pointAlt, [pointAlt]);
   const polygonAltitude = useCallback(
-    (f: object) => (isZone(f) ? ALT.zone : (f as CountryFeature).code === selected ? selectedAlt : ALT.country),
-    [selected, selectedAlt],
+    (f: object) => (isZone(f) ? GROUND_ALT.zone : (f as CountryFeature).code === selected ? GROUND_ALT.selected : GROUND_ALT.country),
+    [selected],
   );
   const onPolygonHover = useCallback((f: object | null) => setHover(f && !isZone(f) ? (f as CountryFeature).code : null), []);
   // ── 비행기 고르기: 누른 곳(화면 픽셀) 가까이에 비행기가 있으면 그 아래 나라보다 비행기를 먼저 고른다 ──
@@ -890,7 +907,7 @@ export default function BriefGlobe({
           polygonSideColor={polygonSideColor}
           polygonStrokeColor={stroke}
           polygonAltitude={polygonAltitude}
-          polygonCapCurvatureResolution={CAP_RESOLUTION}
+          polygonCapCurvatureResolution={CAP_RESOLUTION_DEG}
           polygonsTransitionDuration={300}
           polygonLabel={polygonLabel}
           onPolygonHover={onPolygonHover}
