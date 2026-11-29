@@ -2,7 +2,8 @@
 // 뉴스: 수집·분석된 기사 전체 목록 (분야 · 국가로 거르기, 더 보기)
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createImeEnter } from "@/lib/client/ime-enter";
 import { CATEGORIES, type ArticleCard, type Category } from "@/lib/contracts/domain";
 import { cleanNewsQuery, NEWS_QUERY_MAX } from "@/lib/news-search";
 import { apiFetch } from "@/lib/client/api";
@@ -58,10 +59,18 @@ export function NewsPage() {
     // 주소만 바로 바꾼다 (router.replace는 서버를 한 번 다녀와 버튼을 눌러도 늦게 바뀌었다 — 이 화면은 브라우저에서 자료를 받는다)
     window.history.replaceState(null, "", s ? `${pathname}?${s}` : pathname);
   };
+  const runSearch = () => setQuery({ q: cleanNewsQuery(input) });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    setQuery({ q: cleanNewsQuery(input) });
+    runSearch();
   };
+  // 한글을 치고 Enter 한 번이면 정확히 한 번 검색 (상단 검색창과 같은 규칙 — lib/client/ime-enter.ts).
+  // 조합이 끝난 뒤 실행할 때는 마지막 글자까지 반영된 입력값을 써야 해서 최신 함수를 ref로 둔다
+  const imeEnter = useRef(createImeEnter()).current;
+  const runSearchRef = useRef(runSearch);
+  useEffect(() => {
+    runSearchRef.current = runSearch;
+  });
   const clearSearch = () => {
     setDraft({ for: null, text: "" });
     setQuery({ q: null });
@@ -107,6 +116,13 @@ export function NewsPage() {
               value={input}
               maxLength={NEWS_QUERY_MAX}
               onChange={(e) => setDraft({ for: query, text: e.target.value })}
+              onCompositionEnd={() => setTimeout(() => imeEnter.settled() && runSearchRef.current(), 0)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") imeEnter.cancel();
+                if (e.key !== "Enter") return;
+                e.preventDefault(); // 브라우저 기본 제출 대신 아래 규칙으로 한 번만
+                if (imeEnter.keydown(e.nativeEvent.isComposing || e.keyCode === 229)) runSearch();
+              }}
               aria-label={t("뉴스 검색어", "News search terms")}
               placeholder={t("뉴스 검색 (제목·본문, 예: 반도체)", "Search news (title & body, e.g. semiconductor)")}
               className="h-12 w-full rounded-xl bg-soft pl-10 pr-3 text-sm text-ink ring-1 ring-line outline-none transition placeholder:text-muted focus:bg-white focus:ring-2 focus:ring-accent"

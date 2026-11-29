@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PerspectiveCamera, Vector3 } from "three";
-import { createFlightLayer, flightAltitude, flightBasis, flightColorFor, flightScale, globeXYZ, pickFlightOnScreen, setFlightColor } from "@/components/brief/flightsLayer";
+import { createFlightLayer, flightAltitude, flightBasis, flightColorFor, flightScale, globeXYZ, pickFlightOnScreen, setFlightColor, setFlightHighlight, setFlightSelection, type FlightPoint } from "@/components/brief/flightsLayer";
 import { TIER_STYLE } from "@/components/brief/conflictStyle";
 
 const v = (o: { x: number; y: number; z: number }) => new Vector3(o.x, o.y, o.z);
@@ -109,5 +109,24 @@ describe("비행기 색 (분쟁·폭력 레이어와 겹치지 않게)", () => {
     const layer = createFlightLayer(100);
     setFlightColor(layer, flightColorFor(true));
     expect(`#${(layer.mesh.material as unknown as { color: { getHexString(): string } }).color.getHexString()}`).toBe(flightColorFor(true));
+  });
+});
+
+describe("비행기 강조: 마우스를 올린 것과 고른 것은 따로 (2026-11-29 리뷰)", () => {
+  const pt = (id: string, lng: number): FlightPoint => {
+    const p = globeXYZ(30, lng, 0.02, 100);
+    return { flight: { id, callsign: null, country: "", lat: 30, lng, altM: 10000, speedMs: 200, trackDeg: 90, at: 0 }, lat: 30, lng, x: p.x, y: p.y, z: p.z, trackDeg: 90 };
+  };
+  it("다른 비행기에 마우스를 올려도 고른 비행기 고리는 남고, 마우스를 떼면 마우스 강조만 꺼진다", () => {
+    const layer = createFlightLayer(100);
+    setFlightSelection(layer, pt("sel", 120), 1);
+    setFlightHighlight(layer, pt("hover", 121), 1);
+    expect(layer.selection.visible).toBe(true);
+    expect(layer.highlight.visible).toBe(true);
+    setFlightHighlight(layer, null, 1);
+    expect(layer.highlight.visible).toBe(false);
+    expect(layer.selection.visible).toBe(true);
+    setFlightSelection(layer, null, 1); // 카드를 닫으면
+    expect(layer.selection.visible).toBe(false);
   });
 });

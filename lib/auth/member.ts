@@ -92,7 +92,8 @@ export function loginLockOf(appMeta: Record<string, unknown> | null | undefined)
   return { failures, locked: failures >= LOGIN_MAX_FAILURES };
 }
 
-/** 한 번 틀렸을 때의 app_metadata (나머지 값은 그대로 — 관리자 API는 app_metadata를 통째로 바꾼다) */
+/** 한 번 틀렸을 때의 app_metadata. Supabase는 app_metadata를 **병합**하므로(아래 withLoginReset 참고) 바꿀 키만 보내도 되지만,
+ *  읽은 값 전체를 함께 보내 의도를 분명히 한다 */
 export function withLoginFailure(appMeta: Record<string, unknown> | null | undefined, now: string): Record<string, unknown> {
   const failures = loginLockOf(appMeta).failures + 1;
   return { ...(appMeta ?? {}), login_failures: failures, ...(failures >= LOGIN_MAX_FAILURES && { locked_at: now }) };

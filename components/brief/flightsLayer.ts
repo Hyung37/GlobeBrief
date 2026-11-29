@@ -9,8 +9,9 @@ export const MAX_FLIGHTS = 20_000;
 export const FLIGHT_COLOR = "#fbbf24";
 export const FLIGHT_COLOR_ON_CONFLICTS = "#93c5fd";
 export const flightColorFor = (conflictsOn: boolean) => (conflictsOn ? FLIGHT_COLOR_ON_CONFLICTS : FLIGHT_COLOR);
-/** 마우스를 올린 비행기: 하늘색 고리 + 흰 기체, 이만큼 크게 */
-const HIGHLIGHT_COLOR = "#38bdf8";
+/** 강조: 흰 기체 + 고리, 이만큼 크게. 마우스를 올린 비행기는 옅은 고리, 고른 비행기는 진한 하늘색 고리(위성과 같은 규칙) */
+const HOVER_RING = "#e0f2fe";
+const SELECTED_RING = "#38bdf8";
 const HIGHLIGHT_SCALE = 1.9;
 
 /**
@@ -95,23 +96,33 @@ export function createFlightMesh(globeRadius: number): InstancedMesh {
 export interface FlightLayer {
   group: Group;
   mesh: InstancedMesh;
+  /** 마우스를 올린 비행기 강조 */
   highlight: Group;
+  /** 고른 비행기 강조 (카드를 닫을 때까지) — 마우스 강조와 따로라 다른 비행기에 마우스를 올려도 남는다 */
+  selection: Group;
+}
+
+function highlightGroup(mesh: InstancedMesh, ringColor: string, ringScale: number): Group {
+  const g = new Group();
+  g.matrixAutoUpdate = false;
+  g.visible = false;
+  const plane = new Mesh(mesh.geometry, new MeshBasicMaterial({ color: "#ffffff", side: DoubleSide }));
+  plane.position.z = 0.02; // 원래 기체보다 살짝 위 — 같은 높이면 두 모양이 번갈아 깜빡인다
+  g.add(plane);
+  const ring = new Mesh(new RingGeometry(0.62, 0.78, 40), new MeshBasicMaterial({ color: ringColor, side: DoubleSide, transparent: true, opacity: 0.95 }));
+  ring.position.z = -0.01; // 기체 바로 아래
+  ring.scale.setScalar(ringScale);
+  g.add(ring);
+  return g;
 }
 
 export function createFlightLayer(globeRadius: number): FlightLayer {
   const mesh = createFlightMesh(globeRadius);
-  const highlight = new Group();
-  highlight.matrixAutoUpdate = false;
-  highlight.visible = false;
-  const plane = new Mesh(mesh.geometry, new MeshBasicMaterial({ color: "#ffffff", side: DoubleSide }));
-  plane.position.z = 0.02; // 원래 기체보다 살짝 위 — 같은 높이면 두 모양이 번갈아 깜빡인다
-  highlight.add(plane);
-  const ring = new Mesh(new RingGeometry(0.62, 0.78, 40), new MeshBasicMaterial({ color: HIGHLIGHT_COLOR, side: DoubleSide, transparent: true, opacity: 0.95 }));
-  ring.position.z = -0.01; // 기체 바로 아래
-  highlight.add(ring);
+  const highlight = highlightGroup(mesh, HOVER_RING, 1);
+  const selection = highlightGroup(mesh, SELECTED_RING, 1.15);
   const group = new Group();
-  group.add(mesh, highlight);
-  return { group, mesh, highlight };
+  group.add(mesh, selection, highlight);
+  return { group, mesh, highlight, selection };
 }
 
 /** 모든 비행기 색을 바꾼다 (같은 재질 하나를 쓰므로 한 번에) */
@@ -124,6 +135,7 @@ export function setFlightColor(layer: FlightLayer, color: string) {
 export function clearFlightLayer(layer: FlightLayer): FlightPoint[] {
   layer.mesh.count = 0;
   layer.highlight.visible = false;
+  layer.selection.visible = false;
   return [];
 }
 
@@ -180,8 +192,7 @@ export function updateFlightMesh(mesh: InstancedMesh, flights: Flight[], nowSec:
 }
 
 /** 마우스를 올린 비행기 강조 (null이면 숨김). 기체보다 크게 그려 눈에 띄게 한다 */
-export function setFlightHighlight(layer: FlightLayer, point: FlightPoint | null, scale: number) {
-  const h = layer.highlight;
+function placeHighlight(h: Group, point: FlightPoint | null, scale: number) {
   if (!point) {
     h.visible = false;
     return;
@@ -190,6 +201,11 @@ export function setFlightHighlight(layer: FlightLayer, point: FlightPoint | null
   h.matrixWorldNeedsUpdate = true;
   h.visible = true;
 }
+
+/** 마우스를 올린 비행기 강조 (null이면 끔) */
+export const setFlightHighlight = (layer: FlightLayer, point: FlightPoint | null, scale: number) => placeHighlight(layer.highlight, point, scale);
+/** 고른 비행기 강조 (null이면 끔) */
+export const setFlightSelection = (layer: FlightLayer, point: FlightPoint | null, scale: number) => placeHighlight(layer.selection, point, scale);
 
 const sp = new Vector3();
 const cam = new Vector3();

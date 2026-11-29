@@ -76,8 +76,15 @@ export async function deleteAccount(password: string) {
 }
 
 /** 비밀번호 변경: 현재 비밀번호를 다시 확인한 뒤 새 비밀번호로 (로그인 상태는 그대로) */
-export async function changePassword(currentPassword: string, newPassword: string) {
-  await apiFetch("/api/auth/change-password", { method: "POST", body: JSON.stringify({ currentPassword, newPassword }) });
+/** signedIn:false = 비밀번호는 바뀌었지만 이 기기 다시 로그인이 안 됨(다시 로그인해야 함) — 계정 상태도 로그아웃으로 맞춘다 */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<{ signedIn: boolean }> {
+  const { data } = await apiFetch<{ changed: boolean; signedIn?: boolean }>("/api/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+  const signedIn = data.signedIn !== false;
+  if (!signedIn) apply({ user: null, watchlist: null });
+  return { signedIn };
 }
 
 /** 관심 등록/해제 (로그인 필요). 화면은 먼저 바꾸고, 서버가 거절하면 되돌린다 */

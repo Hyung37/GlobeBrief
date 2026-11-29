@@ -30,8 +30,14 @@ export function ChangePassword() {
     setBusy(true);
     setError(null);
     try {
-      await changePassword(f.current, f.next);
+      const { signedIn } = await changePassword(f.current, f.next);
       setF({ current: "", next: "", confirm: "" });
+      if (!signedIn) {
+        // 비밀번호는 바뀌었지만 이 기기는 다시 로그인해야 한다 (성공으로만 보이지 않게 — 2026-11-29 리뷰)
+        toast(t("비밀번호를 바꿨습니다. 새 비밀번호로 다시 로그인해 주세요.", "Password changed. Please log in again with the new password."));
+        window.location.assign(new URL("/login", window.location.origin));
+        return;
+      }
       setDone(true);
       toast(t("비밀번호를 바꿨습니다", "Password changed"));
     } catch (err) {

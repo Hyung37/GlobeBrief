@@ -61,6 +61,7 @@ const thisDevice = {
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin", () => ({ createSupabaseAdminClient: () => adminClient }));
 vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: async () => thisDevice }));
+vi.mock("@/lib/auth/session-cookie", () => ({ clearSessionMark: vi.fn(async () => {}), issueSessionMark: vi.fn(async () => {}) }));
 // 현재 비밀번호 확인용 별도 클라이언트 (세션 쿠키와 따로)
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
@@ -103,10 +104,24 @@ describe("설정 → 비밀번호 변경", () => {
     const { POST } = await import("@/app/api/auth/change-password/route");
     const res = await POST(post({ currentPassword: "old1234a", newPassword: "new1234b" }));
     expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual({ changed: true, signedIn: true });
     expect(auth.password).toBe("new1234b");
     expect([...auth.sessions]).toEqual(["this-device"]);
     expect(auth.meta.login_failures).toBeUndefined();
     expect(auth.meta.member_status).toBe("approved");
+  });
+
+  it("바꾼 뒤 이 기기 다시 로그인이 실패하면(예: 시도 과다 429) 성공으로만 답하지 않고 '다시 로그인'을 알린다", async () => {
+    // 2026-11-29 리뷰: 예전엔 다시 로그인 실패를 로그로만 남기고 changed:true — 화면은 성공인데 이 기기는 로그아웃돼 있었다
+    thisDevice.auth.signInWithPassword.mockResolvedValueOnce({ data: { user: null }, error: { status: 429, message: "Too many requests" } });
+    const { POST } = await import("@/app/api/auth/change-password/route");
+    const res = await POST(post({ currentPassword: "old1234a", newPassword: "new1234b" }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual({ changed: true, signedIn: false }); // 비밀번호는 바뀌었고, 이 기기는 다시 로그인 필요
+    expect(auth.password).toBe("new1234b");
+    expect(thisDevice.auth.signOut).not.toHaveBeenCalledWith({ scope: "others" }); // 세션이 없으니 다른 기기 끊기를 시도하지 않음
+    const { clearSessionMark } = await import("@/lib/auth/session-cookie");
+    expect(clearSessionMark).toHaveBeenCalled();
   });
 
   it("현재 비밀번호가 틀리면 아무것도 바꾸지 않는다", async () => {

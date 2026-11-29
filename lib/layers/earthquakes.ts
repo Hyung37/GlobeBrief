@@ -58,13 +58,13 @@ export function normalizeUsgs(feed: unknown): { items: Quake[]; generatedAt: str
   return { items, generatedAt: new Date(f.metadata.generated).toISOString() };
 }
 
-/** 진앙 점 크기(지구본 점 반지름, 도). 규모를 눈으로 비교하기 위한 크기 */
 /** 진앙에서 퍼지는 물결의 최대 반경(각도). 규모가 클수록 넓게 — 분쟁 사건 점(멈춘 점)과 한눈에 구분되게 */
 export function rippleRadiusDeg(mag: number): number {
   const m = Math.min(Math.max(mag, 4.5), 8.5);
   return 1 + (m - 4.5) * 0.8;
 }
 
+/** 진앙 원판 크기(지구본 위 반지름, 도). 규모를 눈으로 비교하기 위한 크기 */
 export function epicenterSize(mag: number): number {
   return 0.2 + Math.max(0, mag - 4) * 0.14;
 }

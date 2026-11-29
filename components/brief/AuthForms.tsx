@@ -29,7 +29,6 @@ import { operatorInfo } from "@/lib/legal/policy";
 import { LOGIN_MAX_FAILURES } from "@/lib/auth/member";
 import { useApp } from "@/components/providers/AppProvider";
 
-/** 로그인 후 돌아갈 곳. 이 사이트 안의 경로만 허용 (외부 주소로 보내는 공격 방지) */
 /** 로그인 후에는 누구든 항상 메인 화면 (2026-11-28 결정 — 마지막 화면으로 돌아가지 않는다. 관리자 화면에서 로그아웃한 뒤
  *  다른 계정으로 로그인하면 "관리자만 쓸 수 있는 화면"이 나오던 문제도 함께 없어진다) */
 const AFTER_LOGIN = "/";

@@ -28,6 +28,7 @@ import {
   flightScale,
   pickFlightOnScreen,
   setFlightHighlight,
+  setFlightSelection,
   updateFlightMesh,
   type FlightPoint,
 } from "./flightsLayer";
@@ -674,8 +675,8 @@ export default function BriefGlobe({
   const showHover = useCallback(
     (p: FlightPoint | null, mx?: number, my?: number) => {
       hoveredFlight.current = p;
-      // 마우스가 닿은 비행기 → 없으면 고른 비행기 (흰 기체 + 하늘색 고리)
-      setFlightHighlight(flightLayer, p ?? selectedPoint(), planeScale);
+      // 마우스가 닿은 비행기 (고른 비행기 강조는 따로 — setFlightSelection)
+      setFlightHighlight(flightLayer, p, planeScale);
       const el = box.current;
       const tip = tooltip.current;
       if (el) {
@@ -694,11 +695,11 @@ export default function BriefGlobe({
       if (mx != null && my != null) tip.style.transform = `translate(${Math.round(mx + 14)}px, ${Math.round(my + 16)}px)`;
       tip.style.display = "block";
     },
-    [flightLayer, planeScale, lang, selectedPoint],
+    [flightLayer, planeScale, lang],
   );
   // 비행기를 고르거나 카드를 닫으면 강조를 바로 바꾼다
   useEffect(() => {
-    if (!hoveredFlight.current) setFlightHighlight(flightLayer, selectedPoint(), planeScale);
+    setFlightSelection(flightLayer, selectedPoint(), planeScale);
   }, [selectedFlight, flightLayer, planeScale, selectedPoint]);
 
   useEffect(() => {
@@ -713,7 +714,7 @@ export default function BriefGlobe({
       // 강조한 비행기도 같이 옮긴다 (말풍선은 그대로)
       const h = hoveredFlight.current;
       if (h) showHover(flightPoints.current.find((p) => p.flight.id === h.flight.id) ?? null);
-      else setFlightHighlight(flightLayer, selectedPoint(), planeScale); // 고른 비행기 강조도 같이 옮긴다
+      setFlightSelection(flightLayer, selectedPoint(), planeScale); // 고른 비행기 강조도 같이 옮긴다
     };
     tick();
     const id = window.setInterval(tick, 1000);
