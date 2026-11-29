@@ -27,13 +27,15 @@
 
 | 언론사 | 피드 | 언어 | 분야 | 지구본 임시 국가 |
 | --- | --- | --- | --- | --- |
-| 연합뉴스 | `yna.co.kr/rss/economy.xml`, `international.xml` | ko | 경제 / 미지정 | KR / - |
-| 한국경제 | `hankyung.com/feed/economy`, `international` (요약문 없음 → 제목만) | ko | 경제 / 미지정 | KR / - |
-| 매일경제 | `mk.co.kr/rss/30100041/`(경제), `30300018/`(국제) | ko | 경제 / 미지정 | KR / - |
+| 연합뉴스 | `yna.co.kr/rss/economy.xml`, `international.xml`, `society.xml` | ko | 경제 / 국제·정치 / 사회 | KR / - / KR |
+| 한국경제 | `hankyung.com/feed/economy`, `international`, `it` (요약문 없음 → 제목만) | ko | 경제 / 국제·정치 / 산업·기술 | KR / - / KR |
+| 매일경제 | `mk.co.kr/rss/30100041/`(경제), `30300018/`(국제) | ko | 경제 / 국제·정치 | KR / - |
 | Yonhap English | `en.yna.co.kr/RSS/news.xml` | en | 미지정 | KR |
 | The Korea Herald | `koreaherald.com/rss/newsAll` | en | 미지정 | KR |
 | BBC | `feeds.bbci.co.uk/news/business/rss.xml` | en | 경제 | - |
-| CNBC | `cnbc.com/id/20910258/…`(Economy), `100727362/…`(International) | en | 경제 / 미지정 | US / - |
+| CNBC | `cnbc.com/id/20910258/…`(Economy), `100727362/…`(International) | en | 경제 / 국제·정치 | US / - |
+
+**2026-11-29 변경**: 분야는 피드로만 정해지는데 정치·사회로 지정된 피드가 없어 뉴스 화면의 국제·정치·사회 탭이 늘 비어 있었고, 산업·기술은 GDELT로만 들어와 GDELT가 막힌 뒤 새 기사가 없었다 → 국제 뉴스 피드 4개를 국제·정치로, 연합뉴스 사회·한국경제 IT 피드 추가(13개). 기존 국제 피드 기사는 `supabase/backfills/20261129_article_category.sql`로 다시 분류.
 
 **2026-11-15 확인**: 11개 모두 HTTP 200·UTF-8. 첫 실제 수집 245건(ko 183·en 62), 발행 시각 245건 모두 있음, 요약문 201건. 시각 형식 `+0900`·`+09:00`·`GMT` 모두 처리.
 

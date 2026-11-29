@@ -208,6 +208,8 @@ async function searchNews(
         : "article_id,article:articles!inner(first_seen_at,category)",
     )
     .ilike("translated_title", likePattern(p.query))
+    // 기사 수집 시각 최신순으로 후보를 받는다 (정렬이 없으면 아무 400개 — 실제로 가장 오래된 기사부터 왔다, 2026-11-29)
+    .order("article(first_seen_at)", { ascending: false })
     .limit(NEWS_SEARCH_CANDIDATES);
   if (p.category) b = b.eq("article.category", p.category);
   if (p.country) b = b.eq("article.filter.country_code", p.country).neq("article.filter.role", "background");

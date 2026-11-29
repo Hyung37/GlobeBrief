@@ -10,6 +10,7 @@
 ## 결정
 - **언론사 공식 RSS/Atom 피드를 뉴스 소스로 추가**하고 GDELT는 함께 둔다: `NEWS_PROVIDER=rss,gdelt` (`lib/providers/news/rss.ts`, `combineProviders`).
 - 피드 11개(한국어 6: 연합뉴스·한국경제·매일경제의 경제·국제, 영어 5: 연합뉴스 영문·코리아헤럴드·BBC Business·CNBC Economy·CNBC International). 목록은 `DEFAULT_FEEDS`와 `docs/DATA_SOURCES.md`.
+  - 2026-11-29: 13개로(연합뉴스 사회, 한국경제 IT 추가). 국제 뉴스 피드의 분야를 미지정 → 국제·정치(politics)로.
 - 저장하는 것: 제목, 링크, 발행 시각, 피드 요약문(있으면 `excerpt`, 없으면 `title_only`), 이미지 링크(https만). **기사 페이지는 가져오지 않는다**(크롤링 금지 원칙 유지). 화면에서는 원문 링크로 보낸다.
 - 섹션이 섞인 피드(국제·전체 뉴스)는 분야를 추측하지 않고 `category=null`로 둔다.
 

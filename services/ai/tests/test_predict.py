@@ -18,7 +18,7 @@ from app.predict import (
     run_score,
     score_direction,
 )
-from app.providers.base import LLMResult
+from app.providers.base import LLMResult, ProviderError
 
 KR = ["inst-kospi", "inst-kosdaq"]
 US = ["inst-qqq", "inst-spy"]
@@ -201,6 +201,73 @@ def test_run_predict_stores_once_with_model_and_flags():
     prov2 = FakeProvider([_pred("inst-kospi", 10), _pred("inst-kosdaq", 10)])
     assert asyncio.run(run_predict("KR", now, repo, prov2)) == 0
     assert repo.rows[("inst-kospi", "2026-11-12")]["prob_up"] == 62
+
+
+class FlakyProvider(FakeProvider):
+    """Fails with the given outcomes first ("5xx", "auth", "badjson"), then answers normally."""
+
+    def __init__(self, preds, outcomes):
+        super().__init__(preds)
+        self.outcomes = list(outcomes)
+
+    async def complete(self, *, system, user, json_schema):
+        self.calls += 1
+        o = self.outcomes.pop(0) if self.outcomes else None
+        if o == "5xx":
+            raise ProviderError("AI_PROVIDER_ERROR", retryable=True, message="provider status 503")
+        if o == "auth":
+            raise ProviderError("AI_PROVIDER_AUTH", retryable=False, message="bad key")
+        if o == "badjson":
+            return LLMResult(text="not json", model="fake-model-001", input_tokens=1, output_tokens=1)
+        return LLMResult(text=_output(self.preds), model="fake-model-001", input_tokens=10, output_tokens=5)
+
+
+KR_PREDS = [_pred("inst-kospi", 55), _pred("inst-kosdaq", 45)]
+MORNING = utc(2026, 11, 11, 22, 20)  # 07:20 KST 11/12
+
+
+# One Gemini 5xx used to drop the whole day's forecast (11/17 US, 11/19·11/24 KR): the 07:20 run failed and the
+# delayed GitHub schedule stored it after the open (invalid). The forecast step now retries a few times.
+def test_run_predict_retries_temporary_provider_errors():
+    repo, prov, waits = FakeRepo(), FlakyProvider(KR_PREDS, ["5xx", "5xx"]), []
+
+    async def sleep(s):
+        waits.append(s)
+
+    assert asyncio.run(run_predict("KR", MORNING, repo, prov, sleep=sleep)) == 2
+    assert prov.calls == 3 and len(waits) == 2 and all(w > 0 for w in waits)
+
+
+def test_run_predict_gives_up_after_three_attempts():
+    repo, prov = FakeRepo(), FlakyProvider(KR_PREDS, ["5xx", "5xx", "5xx", "5xx"])
+
+    async def sleep(s):
+        pass
+
+    with pytest.raises(ProviderError):
+        asyncio.run(run_predict("KR", MORNING, repo, prov, sleep=sleep))
+    assert prov.calls == 3 and repo.rows == {}
+
+
+def test_run_predict_does_not_retry_permanent_errors():
+    repo, prov = FakeRepo(), FlakyProvider(KR_PREDS, ["auth"])
+
+    async def sleep(s):
+        raise AssertionError("must not wait for a permanent error")
+
+    with pytest.raises(ProviderError):
+        asyncio.run(run_predict("KR", MORNING, repo, prov, sleep=sleep))
+    assert prov.calls == 1
+
+
+def test_run_predict_retries_unusable_model_output():
+    repo, prov = FakeRepo(), FlakyProvider(KR_PREDS, ["badjson"])
+
+    async def sleep(s):
+        pass
+
+    assert asyncio.run(run_predict("KR", MORNING, repo, prov, sleep=sleep)) == 2
+    assert prov.calls == 2
 
 
 def test_run_predict_skips_weekends_without_calling_the_model():

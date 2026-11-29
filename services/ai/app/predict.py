@@ -188,7 +188,28 @@ def _log(event: str, **data) -> None:
     print(json.dumps({"t": datetime.now(timezone.utc).isoformat(), "event": event, **data}, ensure_ascii=False), flush=True)
 
 
-async def run_predict(market: str, now: datetime, repo: Repo, provider: LLMProvider) -> int:
+# A single Gemini 5xx used to drop the whole day's forecast (11/17 US, 11/19·11/24 KR): the 07:20 run failed and the
+# late GitHub schedule stored it after the open. Retry a few times — still well before the open (07:20 → 09:00 KST).
+RETRY_WAITS_SECONDS = (20, 60)
+
+
+async def _complete_with_retry(provider: LLMProvider, system: str, user: str, ids: list[str], article_ids: list[str], sleep):
+    """Ask the model, retrying temporary provider errors and unusable output. Permanent errors (auth, bad request) are not retried."""
+    for attempt in range(len(RETRY_WAITS_SECONDS) + 1):
+        try:
+            result = await provider.complete(system=system, user=user, json_schema=PREDICTION_JSON_SCHEMA)
+            return result, parse_prediction_output(result.text, ids, article_ids)
+        except (ProviderError, ValueError) as exc:
+            retryable = exc.retryable if isinstance(exc, ProviderError) else True
+            if not retryable or attempt == len(RETRY_WAITS_SECONDS):
+                raise
+            wait = RETRY_WAITS_SECONDS[attempt]
+            _log("predict_retry", attempt=attempt + 1, error=getattr(exc, "code", None) or str(exc), wait_seconds=wait)
+            await sleep(wait)
+    raise AssertionError("unreachable")
+
+
+async def run_predict(market: str, now: datetime, repo: Repo, provider: LLMProvider, *, sleep=asyncio.sleep) -> int:
     session = market_session(market, now)
     if session.target_date is None:
         _log("predict_skip", market=market, reason="weekend")
@@ -206,8 +227,7 @@ async def run_predict(market: str, now: datetime, repo: Repo, provider: LLMProvi
     article_ids = [a["id"] for a in articles]
 
     system, user = build_prompt(market, target, instruments, bars, context, articles)
-    result = await provider.complete(system=system, user=user, json_schema=PREDICTION_JSON_SCHEMA)
-    preds = parse_prediction_output(result.text, ids, article_ids)
+    result, preds = await _complete_with_retry(provider, system, user, ids, article_ids, sleep)
 
     rows = [
         {

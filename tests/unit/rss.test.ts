@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { combineProviders, parseRss, rssProvider, type RssFeed } from "@/lib/providers/news/rss";
+import { combineProviders, DEFAULT_FEEDS, parseRss, rssProvider, type RssFeed } from "@/lib/providers/news/rss";
+import { CATEGORIES } from "@/lib/contracts/domain";
 import type { NewsProvider } from "@/lib/providers/news/types";
 
 // Shapes follow the publishers' real feeds as fetched on 2026-11-15 (docs/DATA_SOURCES.md);
@@ -127,5 +128,18 @@ describe("combineProviders", () => {
     expect(c.name).toBe("a+b");
     const res = await c.fetch({ since: new Date(0), until: new Date() });
     expect(res).toEqual({ articles: [], saturated: true, errors: ["a failed"] });
+  });
+});
+
+// 11/28: 뉴스 화면의 "국제·정치"·"사회" 탭이 늘 비어 있었다. 분야는 RSS로만 정해지는데(AI는 분야를 정하지 않음)
+// 정치·사회로 지정된 피드가 하나도 없었기 때문. 국제 뉴스 피드는 국제·정치로, 사회 피드를 하나 더한다.
+describe("news category coverage", () => {
+  it("every news tab (category) has at least one feed", () => {
+    for (const c of CATEGORIES) expect(DEFAULT_FEEDS.some((f) => f.category === c), c).toBe(true);
+  });
+  it("international-news feeds are filed under politics (국제·정치), not left uncategorised", () => {
+    const intl = DEFAULT_FEEDS.filter((f) => /international|30300018|100727362/.test(f.url));
+    expect(intl.length).toBeGreaterThanOrEqual(4);
+    for (const f of intl) expect(f.category, f.url).toBe("politics");
   });
 });

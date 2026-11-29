@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { prepare, search } from "@/lib/quotes/search.mjs";
 import { apiFetch } from "@/lib/client/api";
+import { createImeEnter } from "@/lib/client/ime-enter";
 import { COUNTRY_LIST } from "@/lib/countries";
 import type { UniverseItem } from "@/lib/quotes/types";
 import { useApp } from "../providers/AppProvider";
@@ -89,6 +90,8 @@ export function SearchBox({ stocks, countries = false, placeholder, label, onPic
   const [u, setU] = useState<Universe | null>(null);
   const [loadError, setLoadError] = useState<{ e: unknown } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  // 한글 조합 중 Enter를 조합이 끝난 뒤 한 번만 처리 (lib/client/ime-enter.ts)
+  const imeEnter = useRef(createImeEnter()).current;
 
   // 처음 입력할 때 종목 목록을 받는다
   useEffect(() => {
@@ -123,6 +126,11 @@ export function SearchBox({ stocks, countries = false, placeholder, label, onPic
     setQ("");
     setOpen(false);
   };
+  // 조합이 끝난 뒤의 Enter는 그때의 검색 결과로 고른다 (렌더마다 최신 값으로)
+  const pickFirst = useRef(() => {});
+  useEffect(() => {
+    pickFirst.current = () => pick(hits[active] ?? hits[0]);
+  });
 
   const missing = u?.errors.filter((e) => stocks === "all" || (stocks === "US" ? e.market === "US" : e.market !== "US")) ?? [];
 
@@ -150,16 +158,27 @@ export function SearchBox({ stocks, countries = false, placeholder, label, onPic
           setActive(0);
           setOpen(true);
         }}
+        onCompositionEnd={() => {
+          // 입력값이 반영된 다음 차례에 미뤄 둔 Enter를 처리한다 (Windows 한글 입력기)
+          setTimeout(() => imeEnter.settled() && pickFirst.current(), 0);
+        }}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return; // 한글 조합 중 Enter는 무시
+          // 조합 중에는 모든 키가 key "Process"(keyCode 229)로 오므로 Enter는 실제 키 위치(code)로도 알아본다
+          const composing = e.nativeEvent.isComposing;
+          if (e.key === "Enter" || e.code === "Enter" || e.code === "NumpadEnter") {
+            if (!composing) e.preventDefault(); // 조합 중에는 막지 않는다 — 글자 확정은 입력기가 끝내게
+            if (imeEnter.keydown(composing)) pick(hits[active] ?? hits[0]);
+            return;
+          }
+          if (e.nativeEvent.isComposing) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             if (!hits.length) return;
             e.preventDefault();
             setActive((a) => (a + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length);
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            pick(hits[active] ?? hits[0]);
-          } else if (e.key === "Escape") setOpen(false);
+          } else if (e.key === "Escape") {
+            imeEnter.cancel();
+            setOpen(false);
+          }
         }}
         className={`h-10 w-full rounded-full pl-10 pr-4 text-sm outline-none transition ${
           dark

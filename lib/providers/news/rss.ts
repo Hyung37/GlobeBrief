@@ -22,18 +22,24 @@ export interface RssFeed {
   query_country: string | null;
 }
 
+// 분야(category)는 피드로만 정한다: 경제 피드 → economy, 국제 뉴스 피드 → politics(화면 "국제·정치"), 사회 피드 → society, IT 피드 → technology.
+// 여러 주제가 섞인 피드(전체 뉴스)는 null — 뉴스 화면 "전체" 탭에만 보인다.
 export const DEFAULT_FEEDS: RssFeed[] = [
   { url: "https://www.yna.co.kr/rss/economy.xml", source: "yna.co.kr", source_country: "KR", language: "ko", category: "economy", query_country: "KR" },
-  { url: "https://www.yna.co.kr/rss/international.xml", source: "yna.co.kr", source_country: "KR", language: "ko", category: null, query_country: null },
+  { url: "https://www.yna.co.kr/rss/international.xml", source: "yna.co.kr", source_country: "KR", language: "ko", category: "politics", query_country: null },
+  // 사회 탭용 (11/29 추가 — AI 하루 분석 상한을 생각해 사회 피드는 하나만)
+  { url: "https://www.yna.co.kr/rss/society.xml", source: "yna.co.kr", source_country: "KR", language: "ko", category: "society", query_country: "KR" },
   { url: "https://www.hankyung.com/feed/economy", source: "hankyung.com", source_country: "KR", language: "ko", category: "economy", query_country: "KR" },
-  { url: "https://www.hankyung.com/feed/international", source: "hankyung.com", source_country: "KR", language: "ko", category: null, query_country: null },
+  { url: "https://www.hankyung.com/feed/international", source: "hankyung.com", source_country: "KR", language: "ko", category: "politics", query_country: null },
+  // 산업·기술 탭용 (11/29 추가 — 이전에는 GDELT 검색으로만 들어와 GDELT가 막힌 뒤 새 기사가 없었다)
+  { url: "https://www.hankyung.com/feed/it", source: "hankyung.com", source_country: "KR", language: "ko", category: "technology", query_country: "KR" },
   { url: "https://www.mk.co.kr/rss/30100041/", source: "mk.co.kr", source_country: "KR", language: "ko", category: "economy", query_country: "KR" },
-  { url: "https://www.mk.co.kr/rss/30300018/", source: "mk.co.kr", source_country: "KR", language: "ko", category: null, query_country: null },
+  { url: "https://www.mk.co.kr/rss/30300018/", source: "mk.co.kr", source_country: "KR", language: "ko", category: "politics", query_country: null },
   { url: "https://en.yna.co.kr/RSS/news.xml", source: "en.yna.co.kr", source_country: "KR", language: "en", category: null, query_country: "KR" },
   { url: "https://www.koreaherald.com/rss/newsAll", source: "koreaherald.com", source_country: "KR", language: "en", category: null, query_country: "KR" },
   { url: "https://feeds.bbci.co.uk/news/business/rss.xml", source: "bbc.co.uk", source_country: "GB", language: "en", category: "economy", query_country: null },
   { url: "https://www.cnbc.com/id/20910258/device/rss/rss.html", source: "cnbc.com", source_country: "US", language: "en", category: "economy", query_country: "US" },
-  { url: "https://www.cnbc.com/id/100727362/device/rss/rss.html", source: "cnbc.com", source_country: "US", language: "en", category: null, query_country: null },
+  { url: "https://www.cnbc.com/id/100727362/device/rss/rss.html", source: "cnbc.com", source_country: "US", language: "en", category: "politics", query_country: null },
 ];
 
 const USER_AGENT = "GlobeBrief/0.1 (university project; headlines and links only)";
