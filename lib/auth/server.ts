@@ -5,7 +5,7 @@ import { getServerConfig } from "../config";
 import { createSupabaseServerClient } from "../supabase/server";
 import { ageOn, usernameFromEmail, type Gender, type PublicUser } from "./rules";
 import { parsePlan, subscriberAccess, type Plan } from "./plan";
-import { adminAccess, memberAccess, memberInfoOf, memberStatusOf, parseAdminIds, roleOf, type MemberStatus, type Role } from "./member";
+import { adminAccess, isTempPassword, memberAccess, memberInfoOf, memberStatusOf, parseAdminIds, roleOf, type MemberStatus, type Role } from "./member";
 
 export function requireLiveMode() {
   if (getServerConfig().mode === "demo")
@@ -45,10 +45,16 @@ export interface SessionAccount {
   id: string;
   email: string | null;
   username: string | null;
-  /** 가입 때 입력한 이름 (app_metadata.member, 기존 테스터 계정은 없음) */
+  /** 가입 때 입력한 이름·학번·학교 이메일 (app_metadata.member, 기존 테스터 계정은 없음) */
   fullName: string | null;
+  studentId: string | null;
+  schoolEmail: string | null;
+  /** 가입(계정 생성) 시각 */
+  joinedAt: string | null;
   status: MemberStatus;
   role: Role;
+  /** 관리자가 재설정한 임시 비밀번호로 로그인한 상태 (본인이 바꾸면 false) */
+  tempPassword: boolean;
 }
 
 /**
@@ -59,13 +65,18 @@ export async function accountOf(sb: ServerClient): Promise<SessionAccount | null
   const { data, error } = await sb.auth.getUser();
   if (error || !data.user) return null;
   const username = usernameFromEmail(data.user.email);
+  const info = memberInfoOf(data.user.app_metadata);
   return {
     id: data.user.id,
     email: data.user.email ?? null,
     username,
-    fullName: memberInfoOf(data.user.app_metadata).fullName,
+    fullName: info.fullName,
+    studentId: info.studentId,
+    schoolEmail: info.schoolEmail,
+    joinedAt: data.user.created_at ?? null,
     status: memberStatusOf(data.user),
     role: roleOf(data.user.id, parseAdminIds(process.env.ADMIN_USER_IDS)),
+    tempPassword: isTempPassword(data.user.app_metadata),
   };
 }
 
@@ -74,7 +85,10 @@ export async function sessionAccount(): Promise<SessionAccount | null> {
   return accountOf(await createSupabaseServerClient());
 }
 
-/** 화면에 내보내는 사용자 정보 (이미 확인한 세션 계정으로). **승인된 회원만** — 승인 대기는 로그인 전과 같게 null */
+/**
+ * 화면에 내보내는 사용자 정보 (이미 확인한 세션 계정으로). **승인된 회원만** — 승인 대기는 로그인 전과 같게 null.
+ * 학번·학교 이메일도 본인 세션에만 보낸다(설정의 내 정보, 화면에서는 처음엔 일부를 가림). 다른 회원의 정보를 주는 길은 없다.
+ */
 export async function userOf(sb: ServerClient, acc: SessionAccount | null): Promise<PublicUser | null> {
   if (!acc || acc.status !== "approved") return null;
   const [{ data: p }, plan] = await Promise.all([
@@ -90,6 +104,10 @@ export async function userOf(sb: ServerClient, acc: SessionAccount | null): Prom
     plan,
     role: acc.role,
     fullName: acc.fullName,
+    studentId: acc.studentId,
+    schoolEmail: acc.schoolEmail,
+    joinedAt: acc.joinedAt,
+    tempPassword: acc.tempPassword,
   };
 }
 

@@ -1,10 +1,11 @@
 "use client";
-// 로그인 · 회원가입 화면 (Supabase Auth). 가입: 아이디·비밀번호·학교 이메일·이름·학번 + 필수 동의 → 관리자 승인 후 로그인.
+// 로그인 · 회원가입 · 아이디·비밀번호 찾기 화면 (Supabase Auth). 가입: 아이디·비밀번호·학교 이메일·이름·학번 + 필수 동의 → 관리자 승인 후 로그인.
 // 생년월일·성별은 선택 동의 시에만. 시연 모드에는 로그인이 없다.
+// 찾기(2026-11-29): 이름·학번·학교 이메일을 관리자에게 보낸다 → 관리자가 대조해 가입한 학교 이메일로 아이디·임시 비밀번호를 알려 준다.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { login, signup, toast, useAccount } from "@/lib/client/account";
+import { login, requestAccountHelp, signup, toast, useAccount } from "@/lib/client/account";
 import {
   ageOn,
   checkBirthDate,
@@ -27,6 +28,7 @@ import { PUBLIC_DATA_MODE } from "@/lib/public-config";
 import { ApiClientError } from "@/lib/client/api";
 import { operatorInfo } from "@/lib/legal/policy";
 import { LOGIN_MAX_FAILURES } from "@/lib/auth/member";
+import { ACCOUNT_REQUEST_KEEP_DAYS, type AccountRequestKind } from "@/lib/auth/account-request";
 import { useApp } from "@/components/providers/AppProvider";
 
 /** 로그인 후에는 누구든 항상 메인 화면 (2026-11-28 결정 — 마지막 화면으로 돌아가지 않는다. 관리자 화면에서 로그아웃한 뒤
@@ -147,25 +149,35 @@ function PendingApproval({ where }: { where: "signup" | "login" }) {
   );
 }
 
-/** 로그인 3번 실패로 잠긴 계정 안내 — 관리자에게 문의해 비밀번호를 재설정받아야 풀린다 */
+/** 로그인 3번 실패로 잠긴 계정 안내 — 아이디·비밀번호 찾기로 관리자에게 재설정을 요청하면 풀린다 */
 function LockedNotice() {
   const { t } = useApp();
-  const contact = operatorInfo().contact;
   return (
     <section role="alert" aria-label={t("계정 잠김", "Account locked")} className="mt-5 rounded-2xl bg-bad-soft p-4 ring-1 ring-bad/20">
       <p className="text-sm font-extrabold text-bad">{t(`비밀번호를 ${LOGIN_MAX_FAILURES}번 틀려 계정이 잠겼습니다`, `Your account is locked after ${LOGIN_MAX_FAILURES} wrong passwords`)}</p>
       <p className="mt-1.5 text-xs leading-relaxed text-ink-2">
-        {contact
-          ? t(
-              `${contact}로 문의해 본인 확인 후 비밀번호를 재설정받으세요. 받은 임시 비밀번호로 로그인한 뒤 설정 → 비밀번호 변경에서 바꾸세요.`,
-              `Contact ${contact} to verify yourself and have your password reset. Log in with the temporary password, then change it in Settings → Change password.`,
-            )
-          : t(
-              "관리자(수업 담당자)에게 문의해 본인 확인 후 비밀번호를 재설정받으세요. 받은 임시 비밀번호로 로그인한 뒤 설정 → 비밀번호 변경에서 바꾸세요.",
-              "Ask the admin (course staff) to verify you and reset your password. Log in with the temporary password, then change it in Settings → Change password.",
-            )}
+        {t(
+          "이름·학번·학교 이메일로 관리자에게 비밀번호 재설정을 요청하세요. 관리자가 확인한 뒤 가입한 학교 이메일로 임시 비밀번호를 보내 드립니다.",
+          "Ask the admin for a password reset with your name, student ID and school email. After checking, the admin sends a temporary password to the school email you signed up with.",
+        )}
       </p>
+      <Link href="/account-help" className="mt-3 inline-block rounded-lg bg-bad px-3 py-2 text-xs font-bold text-white hover:bg-bad/90">
+        {t("비밀번호 재설정 요청하기", "Request a password reset")}
+      </Link>
     </section>
+  );
+}
+
+/** 로그인 화면 아래: 아이디·비밀번호를 잊었을 때 */
+function ForgotLink() {
+  const { t } = useApp();
+  return (
+    <p className="mt-4 text-center text-sm text-muted">
+      {t("아이디·비밀번호를 잊으셨나요?", "Forgot your ID or password?")}{" "}
+      <Link href="/account-help" className="font-bold text-accent">
+        {t("아이디·비밀번호 찾기", "Find ID or password")}
+      </Link>
+    </p>
   );
 }
 
@@ -230,7 +242,10 @@ export function LoginForm() {
           <input id="login-password" className={input} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </Field>
         <p className="-mt-2 text-xs text-muted">
-          {t(`비밀번호를 ${LOGIN_MAX_FAILURES}번 틀리면 계정이 잠기고, 관리자에게 문의해야 풀립니다.`, `After ${LOGIN_MAX_FAILURES} wrong passwords the account is locked until an admin resets it.`)}
+          {t(
+            `비밀번호를 ${LOGIN_MAX_FAILURES}번 틀리면 계정이 잠기고, 관리자에게 재설정을 요청해야 풀립니다.`,
+            `After ${LOGIN_MAX_FAILURES} wrong passwords the account is locked until you ask the admin for a reset.`,
+          )}
         </p>
         <div className="flex items-start gap-2.5">
           <input id="login-remember" type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} aria-describedby="login-remember-help" className="mt-0.5 h-4 w-4 shrink-0 accent-accent" />
@@ -254,7 +269,8 @@ export function LoginForm() {
           {busy ? t("로그인 중…", "Logging in…") : t("로그인", "Log in")}
         </button>
       </form>
-      <p className="mt-5 text-center text-sm text-muted">
+      <ForgotLink />
+      <p className="mt-2 text-center text-sm text-muted">
         {t("계정이 없나요?", "Don't have an account?")}{" "}
         <Link href="/signup" className="font-bold text-accent">
           {t("회원가입", "Sign up")}
@@ -511,6 +527,223 @@ export function SignupForm() {
           {t("로그인", "Log in")}
         </Link>
       </p>
+    </Shell>
+  );
+}
+
+/**
+ * 아이디·비밀번호 찾기 (2026-11-29). 이름·학번·학교 이메일 + 찾는 것을 관리자에게 보낸다.
+ * 결과(일치 여부·아이디)는 화면에 보이지 않는다 — 관리자가 확인한 뒤 가입한 학교 이메일로 알려 준다.
+ */
+export function AccountHelpForm() {
+  const acc = useAccount();
+  const { t, lang, errorText } = useApp();
+  const hints = signupHints(lang);
+  // website: 사람에게는 보이지 않는 칸 — 채워져 오면 자동 제출(봇)로 보고 서버가 저장하지 않는다
+  const [f, setF] = useState({ fullName: "", studentId: "", schoolEmail: "", website: "" });
+  const [kinds, setKinds] = useState<Record<AccountRequestKind, boolean>>({ username: false, password: true });
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+
+  const errors = useMemo(
+    () => ({
+      kinds: kinds.username || kinds.password ? null : lang === "en" ? "Choose at least one." : "하나 이상 골라 주세요.",
+      fullName: checkFullName(f.fullName.trim(), lang),
+      studentId: checkStudentId(f.studentId.trim(), lang),
+      schoolEmail: SCHOOL_DOMAINS.length
+        ? checkSchoolEmail(f.schoolEmail.trim().toLowerCase(), SCHOOL_DOMAINS, lang)
+        : lang === "en"
+          ? "Requests aren't open yet (school email not configured)."
+          : "아직 요청을 받지 않습니다 (학교 이메일 설정 전).",
+    }),
+    [f, kinds, lang],
+  );
+  const show = (k: keyof typeof errors) => (touched[k] ? errors[k] : null);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const blur = (k: string) => () => setTouched((x) => ({ ...x, [k]: true }));
+
+  if (done) return <AccountHelpSent />;
+  if (acc.user && !busy)
+    return (
+      <Shell title={t("이미 로그인했습니다", "You're already logged in")} sub={t("비밀번호는 설정 → 비밀번호 변경에서 바꿀 수 있습니다.", "You can change your password in Settings → Change password.")}>
+        <Link href="/settings" className="mt-6 block rounded-xl bg-accent py-3 text-center text-sm font-bold text-white">
+          {t("설정으로 가기", "Go to Settings")}
+        </Link>
+      </Shell>
+    );
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setTouched(Object.fromEntries(Object.keys(errors).map((k) => [k, true])));
+    if (Object.values(errors).some(Boolean)) return;
+    setBusy(true);
+    setServerError(null);
+    try {
+      await requestAccountHelp({
+        kinds: (Object.keys(kinds) as AccountRequestKind[]).filter((k) => kinds[k]),
+        fullName: f.fullName.trim(),
+        studentId: f.studentId.trim(),
+        schoolEmail: f.schoolEmail.trim().toLowerCase(),
+        website: f.website,
+      });
+      setDone(true);
+    } catch (err) {
+      setServerError(errorText(err, "요청을 보내지 못했습니다.", "Couldn't send the request."));
+    }
+    setBusy(false);
+  };
+
+  const kindLabel: Record<AccountRequestKind, [string, string]> = {
+    username: [t("아이디 찾기", "Find my ID"), t("가입한 아이디를 알려 드립니다", "We'll tell you your ID")],
+    password: [t("비밀번호 재설정", "Reset my password"), t("임시 비밀번호를 보내 드립니다 (잠금도 풀림)", "We'll send a temporary password (also unlocks)")],
+  };
+
+  return (
+    <Shell
+      title={t("아이디·비밀번호 찾기", "Find ID or password")}
+      sub={t(
+        "가입할 때 입력한 이름·학번·학교 이메일을 보내면, 관리자가 확인한 뒤 가입한 학교 이메일로 알려 드립니다.",
+        "Send the name, student ID and school email you signed up with. The admin checks them and replies to the school email you signed up with.",
+      )}
+    >
+      {DEMO && <DemoNotice />}
+      <form onSubmit={submit} className={`relative mt-6 space-y-4 ${DEMO ? "opacity-70" : ""}`} aria-describedby={DEMO ? "demo-preview" : undefined} noValidate>
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-bold">{t("무엇을 찾을까요?", "What do you need?")}</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {(Object.keys(kindLabel) as AccountRequestKind[]).map((k) => (
+              <label
+                key={k}
+                className={`flex cursor-pointer flex-col rounded-xl px-3 py-2.5 ring-1 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ${
+                  kinds[k] ? "bg-accent-soft text-accent ring-accent" : "bg-soft text-ink-2 ring-line hover:bg-white"
+                }`}
+              >
+                <span className="flex items-center gap-2 text-sm font-bold">
+                  <input
+                    type="checkbox"
+                    checked={kinds[k]}
+                    onChange={(e) => {
+                      setKinds((p) => ({ ...p, [k]: e.target.checked }));
+                      blur("kinds")();
+                    }}
+                    className="h-4 w-4 accent-accent"
+                  />
+                  {kindLabel[k][0]}
+                </span>
+                <span className="mt-0.5 text-xs font-normal text-muted">{kindLabel[k][1]}</span>
+              </label>
+            ))}
+          </div>
+          {show("kinds") && <p className="mt-1 text-xs font-semibold text-bad">{show("kinds")}</p>}
+        </fieldset>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={t("이름", "Name")} id="ah-name" hint={hints.fullName} error={show("fullName")}>
+            <input id="ah-name" className={input} autoComplete="name" maxLength={30} value={f.fullName} onChange={set("fullName")} onBlur={blur("fullName")} aria-invalid={!!show("fullName")} aria-describedby="ah-name-msg" />
+          </Field>
+          <Field label={t("학번", "Student ID")} id="ah-sid" hint={hints.studentId} error={show("studentId")}>
+            <input id="ah-sid" className={input} inputMode="numeric" maxLength={12} value={f.studentId} onChange={set("studentId")} onBlur={blur("studentId")} aria-invalid={!!show("studentId")} aria-describedby="ah-sid-msg" />
+          </Field>
+        </div>
+        <Field
+          label={t("학교 이메일", "School email")}
+          id="ah-email"
+          hint={t("가입할 때 입력한 주소 — 이 주소로 안내를 보내 드립니다", "The address you signed up with — we reply to it")}
+          error={show("schoolEmail")}
+        >
+          <input
+            id="ah-email"
+            className={input}
+            type="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={100}
+            value={f.schoolEmail}
+            onChange={set("schoolEmail")}
+            onBlur={blur("schoolEmail")}
+            aria-invalid={!!show("schoolEmail")}
+            aria-describedby="ah-email-msg"
+          />
+        </Field>
+        {/* 사람에게는 보이지 않는 칸 (자동 제출 걸러내기) */}
+        <div aria-hidden className="absolute -left-[9999px] top-0 h-px w-px overflow-hidden">
+          <label>
+            Website
+            <input tabIndex={-1} autoComplete="off" name="website" value={f.website} onChange={set("website")} />
+          </label>
+        </div>
+        {serverError && (
+          <p role="alert" className="rounded-xl bg-bad-soft px-3 py-2 text-sm font-semibold text-bad">
+            {serverError}
+          </p>
+        )}
+        <button disabled={DEMO || busy} className="h-12 w-full rounded-xl bg-accent text-sm font-bold text-white transition hover:bg-accent/90 disabled:opacity-50">
+          {busy ? t("보내는 중…", "Sending…") : t("관리자에게 요청 보내기", "Send request to the admin")}
+        </button>
+        <p className="text-center text-xs leading-relaxed text-muted">
+          {t(
+            `입력한 정보는 이 요청을 처리하는 데만 쓰고 접수 ${ACCOUNT_REQUEST_KEEP_DAYS}일 뒤 삭제합니다. `,
+            `Your details are used only for this request and deleted ${ACCOUNT_REQUEST_KEEP_DAYS} days after it's received. `,
+          )}
+          <Link href="/privacy" target="_blank" className="underline">
+            {t("개인정보 처리방침", "Privacy policy")}
+          </Link>
+        </p>
+      </form>
+      <p className="mt-4 text-center text-sm text-muted">
+        {t("기억났나요?", "Remembered it?")}{" "}
+        <Link href="/login" className="font-bold text-accent">
+          {t("로그인", "Log in")}
+        </Link>
+      </p>
+    </Shell>
+  );
+}
+
+/** 찾기 요청을 보낸 뒤: 다음에 무슨 일이 일어나는지 (일치 여부는 말하지 않는다) */
+function AccountHelpSent() {
+  const { t } = useApp();
+  const steps: [string, string][] = [
+    [t("요청 접수", "Request received"), t("보낸 정보가 관리자에게 전달되었습니다.", "Your details were sent to the admin.")],
+    [t("관리자 확인", "Admin check"), t("관리자가 가입 정보와 같은지 확인합니다.", "The admin checks them against your sign-up details.")],
+    [
+      t("학교 이메일로 안내", "Email to your school address"),
+      t(
+        "아이디와 (요청했다면) 임시 비밀번호를 가입한 학교 이메일로 보내 드립니다. 스팸함도 확인해 주세요.",
+        "Your ID and (if requested) a temporary password are sent to your school email. Check your spam folder too.",
+      ),
+    ],
+    [
+      t("로그인 후 비밀번호 변경", "Change it after logging in"),
+      t("임시 비밀번호로 로그인한 뒤 설정 → 비밀번호 변경에서 바로 바꿔 주세요.", "Log in with the temporary password, then change it right away in Settings → Change password."),
+    ],
+  ];
+  return (
+    <Shell title={t("요청을 보냈습니다", "Request sent")} sub={t("관리자가 확인한 뒤 가입한 학교 이메일로 연락드립니다.", "The admin will check it and contact you at the school email you signed up with.")}>
+      <ol role="status" className="mt-5 space-y-3 rounded-2xl bg-accent-soft/70 p-4 ring-1 ring-accent/20">
+        {steps.map(([title, body], i) => (
+          <li key={title} className="flex gap-3">
+            <span aria-hidden className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${i === 0 ? "bg-accent text-white" : "bg-white text-accent ring-1 ring-accent/40"}`}>
+              {i === 0 ? "✓" : i + 1}
+            </span>
+            <span className="text-sm">
+              <b>{title}</b>
+              <span className="block text-xs leading-relaxed text-ink-2">{body}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-3 text-xs leading-relaxed text-muted">
+        {t(
+          "입력한 정보가 가입 정보와 다르면 계정을 찾지 못할 수 있습니다. 며칠이 지나도 메일이 없으면 수업 담당자에게 직접 문의해 주세요.",
+          "If the details don't match your sign-up, the admin may not find your account. If no email arrives within a few days, contact the course staff directly.",
+        )}
+      </p>
+      <Link href="/login" className="mt-6 block rounded-xl bg-accent py-3 text-center text-sm font-bold text-white">
+        {t("로그인 화면으로", "Back to login")}
+      </Link>
     </Shell>
   );
 }

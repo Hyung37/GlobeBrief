@@ -241,6 +241,12 @@ export interface PublicUser {
   plan: Plan;
   /** 관리자면 메뉴에 관리자 화면이 보인다 (권한은 서버가 다시 확인) */
   role: Role;
-  /** 가입 때 입력한 이름 (기존 테스터 계정은 없음) */
+  /** 가입 때 입력한 이름·학번·학교 이메일 (기존 테스터 계정은 없음) — 본인 화면(설정의 내 정보)에만 */
   fullName: string | null;
+  studentId: string | null;
+  schoolEmail: string | null;
+  /** 가입 시각 */
+  joinedAt: string | null;
+  /** 관리자가 재설정한 임시 비밀번호로 로그인함 → 화면 위 "지금 바꿔 주세요" 배너 (2026-11-29) */
+  tempPassword: boolean;
 }

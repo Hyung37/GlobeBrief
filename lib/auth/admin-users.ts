@@ -25,13 +25,15 @@ export async function listAllUsers(admin: AdminClient): Promise<User[]> {
 }
 
 /**
- * 아이디로 로그인 계정 찾기 (로그인 잠금 기록용). profiles.username → 계정 ID → 로그인 이메일이 그 아이디와 같은지 확인.
- * 없거나 맞지 않으면 null (그때는 잠금을 세지 않고 "아이디 또는 비밀번호가 맞지 않습니다"만).
+ * 아이디로 로그인 계정 찾기 (로그인 잠금 기록·실패 문구용). profiles.username → 계정 ID → 로그인 이메일이 그 아이디와 같은지 확인.
+ * 없거나 맞지 않으면 null ("존재하지 않는 아이디"). 조회 자체가 실패하면 예외 — 없는 아이디로 잘못 알리지 않게.
  */
 export async function findLoginAccount(admin: AdminClient, username: string): Promise<User | null> {
   const { data, error } = await admin.from("profiles").select("user_id").eq("username", username).maybeSingle();
-  if (error || !data?.user_id) return null;
+  if (error) throw new Error(`profiles lookup: ${error.message}`);
+  if (!data?.user_id) return null;
   const found = await admin.auth.admin.getUserById(data.user_id as string);
+  if (found.error && found.error.status !== 404) throw new Error(`auth lookup: ${found.error.message}`);
   const u = found.data.user;
   return u && u.email?.toLowerCase() === loginEmail(username) ? u : null;
 }

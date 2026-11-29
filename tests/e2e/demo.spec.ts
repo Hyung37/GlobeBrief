@@ -106,7 +106,7 @@ test.describe("API contract", () => {
     expect((await r.json()).error.code).toBe("DEMO_MODE");
     const me = await (await request.get("/api/auth/me")).json();
     expect(me.data.user).toBeNull();
-    for (const path of ["/api/auth/signup", "/api/auth/login", "/api/auth/change-password"]) {
+    for (const path of ["/api/auth/signup", "/api/auth/login", "/api/auth/change-password", "/api/auth/account-request"]) {
       const res = await request.post(path, { data: { username: "hong_gd", password: "pass1234", birthDate: "2000-01-01", gender: "unknown" } });
       expect(res.status(), path).toBe(409);
       expect((await res.json()).error.code).toBe("DEMO_MODE");
@@ -198,6 +198,21 @@ test.describe("design 2026-11-11 (globe-test)", () => {
     await expect(page.getByLabel("아이디")).toBeVisible();
     await expect(page.getByLabel("비밀번호")).toBeVisible();
     await expect(page.getByRole("button", { name: "로그인" })).toBeDisabled();
+  });
+
+  test("forgot ID/password: the login page links to a request form (name·student ID·school email) that goes to the admin; submit disabled in demo", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByRole("link", { name: "아이디·비밀번호 찾기" }).click();
+    await expect(page).toHaveURL(/\/account-help$/);
+    await expect(page.getByRole("heading", { level: 1, name: "아이디·비밀번호 찾기" })).toBeVisible();
+    await expect(page.getByRole("note")).toContainText("양식 미리보기");
+    for (const l of ["이름", "학번", "학교 이메일"]) await expect(page.getByLabel(l, { exact: true })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: /비밀번호 재설정/ })).toBeChecked(); // 기본은 비밀번호 재설정
+    await expect(page.getByRole("checkbox", { name: /아이디 찾기/ })).not.toBeChecked();
+    await page.getByRole("checkbox", { name: /아이디 찾기/ }).check();
+    await expect(page.getByText(/결과|가입한 학교 이메일로 알려 드립니다/).first()).toBeVisible();
+    await expect(page.getByText(/접수 30일 뒤 삭제/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "관리자에게 요청 보내기" })).toBeDisabled();
   });
 
   test("legal pages: footer links to terms·privacy·credits on every page; account deletion is refused in demo", async ({ page, request }) => {
@@ -708,11 +723,11 @@ test.describe("display language (2026-11-19)", () => {
     await page.goto("/settings");
     await page.getByRole("button", { name: "표시 언어 변경" }).click();
     await page.getByRole("menuitemradio", { name: "English" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "My info & settings" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.getByRole("navigation", { name: "Main menu" })).not.toContainText(/[가-힣]/);
 
-    for (const path of ["/", "/?country=JP", "/?country=KR&tab=market", "/settings", "/news", "/market", "/feed", "/notifications", "/interests", "/briefing", "/login", "/signup", "/credits"]) {
+    for (const path of ["/", "/?country=JP", "/?country=KR&tab=market", "/settings", "/news", "/market", "/feed", "/notifications", "/interests", "/briefing", "/login", "/signup", "/account-help", "/credits"]) {
       await page.goto(path);
       await expect(page.getByRole("navigation", { name: "Main menu" })).toBeVisible();
       await page.waitForLoadState("networkidle");
@@ -721,7 +736,7 @@ test.describe("display language (2026-11-19)", () => {
 
     await page.goto("/settings");
     await page.getByLabel(/Display language/).selectOption("ko");
-    await expect(page.getByRole("heading", { level: 1, name: "설정" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "내 정보·설정" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "ko");
   });
 

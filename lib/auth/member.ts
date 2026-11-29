@@ -108,6 +108,28 @@ export function withLoginReset(appMeta: Record<string, unknown> | null | undefin
   return { ...(appMeta ?? {}), login_failures: null, locked_at: null };
 }
 
+// ── 임시 비밀번호 (2026-11-29): 관리자가 재설정하면 app_metadata.temp_password = true → 로그인하면 "지금 바꿔 주세요" 배너.
+// 본인이 설정에서 바꾸면 지운다. 로그인 성공(withLoginReset)은 건드리지 않는다.
+export const isTempPassword = (appMeta: Record<string, unknown> | null | undefined): boolean => appMeta?.temp_password === true;
+
+/** 관리자 재설정: 잠금 기록을 지우고 임시 비밀번호 표시를 켠다 */
+export function withTempPassword(appMeta: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  return { ...withLoginReset(appMeta), temp_password: true };
+}
+
+/** 본인이 비밀번호를 바꿈: 잠금 기록과 임시 비밀번호 표시를 지운다 (병합 규칙이라 null) */
+export function withPasswordChanged(appMeta: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  return { ...withLoginReset(appMeta), temp_password: null };
+}
+
+/**
+ * 로그인에서 비밀번호가 틀렸을 때의 문구 (2026-11-29 결정: 아이디가 없으면 "존재하지 않는 아이디", 있으면 "비밀번호가 틀림"으로 구분).
+ * `left`: 잠기기까지 남은 기회 (모르면 null)
+ */
+export function wrongPasswordMessage(left: number | null): string {
+  return left == null ? "비밀번호가 틀렸습니다." : `비밀번호가 틀렸습니다. ${left}번 더 틀리면 계정이 잠깁니다.`;
+}
+
 /** 관리자가 이 계정의 비밀번호를 재설정할 수 있는지. 자기 계정은 설정 화면에서 바꾼다 */
 export function canAdminResetPassword(actorId: string, target: { id: string; role: Role }): { ok: true } | { ok: false; message: string } {
   if (actorId === target.id) return { ok: false, message: "자기 비밀번호는 설정 화면에서 바꾸세요." };
@@ -151,7 +173,7 @@ export function parseAdminAction(id: string, raw: unknown): AdminAction {
 }
 
 /** 로그인 없이 열리는 화면 (그 밖의 화면은 비회원에게 로그인 안내만 보인다) */
-const PUBLIC_PATHS = ["/", "/login", "/signup", "/privacy", "/terms", "/credits"];
+const PUBLIC_PATHS = ["/", "/login", "/signup", "/account-help", "/privacy", "/terms", "/credits"];
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/auth/");
 }

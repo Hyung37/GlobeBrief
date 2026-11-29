@@ -57,8 +57,10 @@ vi.mock("@/lib/supabase/admin", () => ({ createSupabaseAdminClient: () => adminC
 vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: async () => serverClient }));
 vi.mock("@/lib/auth/session-cookie", () => ({ issueSessionMark: async () => {} }));
 vi.mock("@/lib/auth/admin-users", () => ({
-  findLoginAccount: async (_a: unknown, username: string) =>
-    username === "tester1" ? { id: USER_ID, email: "tester1@users.globebrief.invalid", app_metadata: { login_failures: db.failures } } : null,
+  findLoginAccount: async (_a: unknown, username: string) => {
+    if (username === "broken") throw new Error("profiles lookup failed"); // 계정 조회 자체가 실패
+    return username === "tester1" ? { id: USER_ID, email: "tester1@users.globebrief.invalid", app_metadata: { login_failures: db.failures } } : null;
+  },
 }));
 vi.mock("@/lib/auth/server", async (orig) => ({
   ...(await orig<object>()),
@@ -80,6 +82,7 @@ const login = (username: string, password: string, ip = `10.0.0.${++ipSeq % 250}
     body: JSON.stringify({ username, password }),
   });
 const codeOf = async (r: Response) => (r.status === 200 ? "OK" : ((await r.json()) as { error: { code: string } }).error.code);
+const errorOf = async (r: Response) => ((await r.json()) as { error: { code: string; message: string } }).error;
 
 beforeEach(async () => {
   Object.assign(db, { failures: 0, locked: false, signIns: 0, outage: false });
@@ -102,8 +105,8 @@ describe("login attempts are reserved before the password is checked", () => {
 
   it("two wrong then the right password logs in and clears the count", async () => {
     const { POST } = await import("@/app/api/auth/login/route");
-    expect(await codeOf(await POST(login("tester1", "wrong1pass")))).toBe("INVALID_CREDENTIALS");
-    expect(await codeOf(await POST(login("tester1", "wrong2pass")))).toBe("INVALID_CREDENTIALS");
+    expect(await codeOf(await POST(login("tester1", "wrong1pass")))).toBe("WRONG_PASSWORD");
+    expect(await codeOf(await POST(login("tester1", "wrong2pass")))).toBe("WRONG_PASSWORD");
     expect(await codeOf(await POST(login("tester1", db.password)))).toBe("OK");
     expect(db.failures).toBe(0);
   });
@@ -123,13 +126,53 @@ describe("login attempts are reserved before the password is checked", () => {
   });
 });
 
+// 2026-11-29 결정: 아이디가 없으면 "존재하지 않는 아이디", 아이디가 있고 비밀번호가 틀리면 "비밀번호가 틀렸습니다(남은 기회)".
+// 없는 아이디에는 비밀번호를 맞출 계정이 없으므로 "아이디가 틀리고 비밀번호는 맞음"·"둘 다 틀림"은 구분할 수 없다 → 같은 문구.
+describe("login failure messages tell which part is wrong", () => {
+  it("existing ID + wrong password → WRONG_PASSWORD with the chances left before the lock", async () => {
+    const { POST } = await import("@/app/api/auth/login/route");
+    const first = await POST(login("tester1", "wrong1pass"));
+    expect(first.status).toBe(401);
+    expect(await errorOf(first)).toEqual({ code: "WRONG_PASSWORD", message: "비밀번호가 틀렸습니다. 2번 더 틀리면 계정이 잠깁니다.", retryable: false });
+    expect((await errorOf(await POST(login("tester1", "wrong2pass")))).message).toContain("1번 더");
+  });
+
+  it("unknown ID → UNKNOWN_USERNAME (no attempt is counted anywhere)", async () => {
+    const { POST } = await import("@/app/api/auth/login/route");
+    const res = await POST(login("nosuchuser", "anything1"));
+    expect(res.status).toBe(401);
+    const e = await errorOf(res);
+    expect(e.code).toBe("UNKNOWN_USERNAME");
+    expect(e.message).toContain("존재하지 않는 아이디");
+    expect(adminClient.rpc).not.toHaveBeenCalled();
+  });
+
+  it("an ID that isn't even well-formed is also unknown", async () => {
+    const { POST } = await import("@/app/api/auth/login/route");
+    expect(await codeOf(await POST(login("1x", "whatever1")))).toBe("UNKNOWN_USERNAME");
+  });
+
+  it("if the account lookup itself fails, it does not claim the ID is missing (generic message)", async () => {
+    const { POST } = await import("@/app/api/auth/login/route");
+    expect(await codeOf(await POST(login("broken", "whatever1")))).toBe("INVALID_CREDENTIALS");
+  });
+
+  it("an empty password asks for the password", async () => {
+    const { POST } = await import("@/app/api/auth/login/route");
+    const res = await POST(login("tester1", ""));
+    expect(res.status).toBe(400);
+    expect((await errorOf(res)).message).toBe("비밀번호를 입력해 주세요.");
+    expect(db.signIns).toBe(0);
+  });
+});
+
 describe("login is rate limited", () => {
   it("one IP trying many usernames is stopped before Supabase is asked", async () => {
     const { POST } = await import("@/app/api/auth/login/route");
     const { LOGIN_LIMITS } = await import("@/lib/auth/rate-limit");
     const codes: string[] = [];
     for (let i = 0; i < LOGIN_LIMITS.perIp + 3; i++) codes.push(await codeOf(await POST(login(`nobody${i}`, "whatever1", "203.0.113.7"))));
-    expect(codes.slice(0, LOGIN_LIMITS.perIp).every((c) => c === "INVALID_CREDENTIALS")).toBe(true);
+    expect(codes.slice(0, LOGIN_LIMITS.perIp).every((c) => c === "UNKNOWN_USERNAME")).toBe(true);
     expect(codes.slice(LOGIN_LIMITS.perIp)).toEqual(["TOO_MANY_ATTEMPTS", "TOO_MANY_ATTEMPTS", "TOO_MANY_ATTEMPTS"]);
     expect(db.signIns).toBe(LOGIN_LIMITS.perIp);
   });

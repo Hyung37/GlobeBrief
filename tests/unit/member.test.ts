@@ -131,8 +131,8 @@ describe("parseAdminAction (관리자 요청: 승인 또는 삭제만)", () => {
 });
 
 describe("isPublicPath (로그인 없이 열리는 화면)", () => {
-  it("첫 화면(로그인·회원가입·둘러보기)·로그인·회원가입·약관·처리방침·출처만", () => {
-    for (const p of ["/", "/login", "/signup", "/privacy", "/terms", "/credits", "/auth/callback"]) expect(isPublicPath(p), p).toBe(true);
+  it("첫 화면(로그인·회원가입·둘러보기)·로그인·회원가입·아이디·비밀번호 찾기·약관·처리방침·출처만", () => {
+    for (const p of ["/", "/login", "/signup", "/account-help", "/privacy", "/terms", "/credits", "/auth/callback"]) expect(isPublicPath(p), p).toBe(true);
   });
   it("뉴스·기사·시장·종목·AI 브리핑·관심·피드·알림·설정·관리자는 회원만", () => {
     for (const p of ["/news", "/news/abc", "/market", "/stock/KOSPI", "/briefing", "/interests", "/feed", "/notifications", "/settings", "/admin", "/loginx", "/privacy-x"])

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { logout, toast, useAccount, useToast } from "@/lib/client/account";
+import { useAdminRequestCount } from "@/lib/client/admin-requests";
 import { genderLabel } from "@/lib/auth/rules";
 import type { Lang } from "@/lib/contracts/ai";
 import { useApp } from "../providers/AppProvider";
@@ -78,7 +79,7 @@ function DemoBadge() {
           </p>
           <div className="mt-3 flex gap-3 text-xs font-semibold">
             <Link href="/feed" onClick={() => setOpen(false)} className="text-accent">{t("관심 피드", "My feed")}</Link>
-            <Link href="/settings" onClick={() => setOpen(false)} className="text-accent">{t("설정", "Settings")}</Link>
+            <Link href="/settings" onClick={() => setOpen(false)} className="text-accent">{t("내 정보·설정", "My info & settings")}</Link>
           </div>
         </div>
       )}
@@ -221,6 +222,8 @@ function AccountMenu() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  // 관리자: 처리할 아이디·비밀번호 찾기 요청 수 (내 계정 버튼·관리자 메뉴 배지)
+  const requests = useAdminRequestCount(acc.user?.role === "admin");
 
   useEffect(() => {
     if (!open) return;
@@ -255,10 +258,19 @@ function AccountMenu() {
       <button
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        aria-label={t(`내 계정 (${u.username})`, `My account (${u.username})`)}
-        className="grid h-10 w-10 place-items-center rounded-full bg-accent text-sm font-extrabold text-white ring-2 ring-white hover:bg-accent/90"
+        aria-label={
+          requests
+            ? t(`내 계정 (${u.username}) · 처리할 찾기 요청 ${requests}건`, `My account (${u.username}) · ${requests} account requests to handle`)
+            : t(`내 계정 (${u.username})`, `My account (${u.username})`)
+        }
+        className="relative grid h-10 w-10 place-items-center rounded-full bg-accent text-sm font-extrabold text-white ring-2 ring-white hover:bg-accent/90"
       >
         {u.username[0].toUpperCase()}
+        {requests > 0 && (
+          <span aria-hidden className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-bad px-1 text-[11px] font-bold text-white ring-2 ring-white">
+            {requests > 99 ? "99+" : requests}
+          </span>
+        )}
       </button>
       {open && (
         <div className="absolute right-0 top-12 z-50 w-60 rounded-2xl border border-line bg-white p-2 shadow-panel">
@@ -276,11 +288,16 @@ function AccountMenu() {
             {t("관심 피드", "My feed")}
           </Link>
           <Link href="/settings" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-semibold hover:bg-soft">
-            {t("설정", "Settings")}
+            {t("내 정보·설정", "My info & settings")}
           </Link>
           {u.role === "admin" && (
-            <Link href="/admin" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-semibold text-accent-2 hover:bg-soft">
-              {t("관리자 · 가입 승인", "Admin · Sign-up approvals")}
+            <Link href="/admin" onClick={() => setOpen(false)} className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-accent-2 hover:bg-soft">
+              {t("관리자 · 회원 관리", "Admin · Members")}
+              {requests > 0 && (
+                <span className="rounded-full bg-bad px-2 py-0.5 text-[11px] font-bold text-white">
+                  {t(`찾기 요청 ${requests}`, `${requests} requests`)}
+                </span>
+              )}
             </Link>
           )}
           <button

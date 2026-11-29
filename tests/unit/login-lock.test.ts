@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAdminResetPassword, LOGIN_MAX_FAILURES, loginLockOf, parseAdminAction, withLoginFailure, withLoginReset } from "@/lib/auth/member";
+import { canAdminResetPassword, isTempPassword, LOGIN_MAX_FAILURES, loginLockOf, parseAdminAction, withLoginFailure, withLoginReset, withPasswordChanged, withTempPassword, wrongPasswordMessage } from "@/lib/auth/member";
 import { validateChangePassword } from "@/lib/auth/rules";
 
 describe(`로그인 잠금: ${LOGIN_MAX_FAILURES}번 틀리면 잠기고, 관리자가 비밀번호를 재설정해야 풀린다`, () => {
@@ -53,5 +53,36 @@ describe("설정에서 비밀번호 변경 요청", () => {
     expect(validateChangePassword({ currentPassword: "old1234a", newPassword: "short1" }, "tester1")).toMatchObject({ ok: false, field: "newPassword" });
     expect(validateChangePassword({ currentPassword: "old1234a", newPassword: "tester1abc9" }, "tester1")).toMatchObject({ ok: false, field: "newPassword" });
     expect(validateChangePassword({ currentPassword: "same1234", newPassword: "same1234" }, "tester1")).toMatchObject({ ok: false, field: "newPassword" });
+  });
+});
+
+describe("임시 비밀번호 표시 (2026-11-29): 관리자가 재설정하면 켜지고, 본인이 바꾸면 꺼진다", () => {
+  const stored = { member_status: "approved", login_failures: 3, locked_at: "t" };
+  it("관리자 재설정: 잠금 기록을 지우고 임시 비밀번호 표시를 켠다", () => {
+    const next = withTempPassword(stored);
+    expect(next).toEqual({ member_status: "approved", login_failures: null, locked_at: null, temp_password: true });
+    expect(isTempPassword(next)).toBe(true);
+  });
+  it("본인이 설정에서 바꾸면 지운다 — Supabase 병합 규칙이라 null로 보낸다", () => {
+    const next = withPasswordChanged({ ...stored, temp_password: true });
+    expect(next).toMatchObject({ temp_password: null, login_failures: null, locked_at: null, member_status: "approved" });
+    expect(isTempPassword(next)).toBe(false);
+  });
+  it("로그인 성공(withLoginReset)은 임시 비밀번호 표시를 건드리지 않는다", () => {
+    expect(withLoginReset({ temp_password: true })).not.toHaveProperty("temp_password", null);
+  });
+  it("true만 임시 비밀번호로 본다", () => {
+    expect(isTempPassword({ temp_password: "yes" })).toBe(false);
+    expect(isTempPassword(null)).toBe(false);
+  });
+});
+
+describe("로그인 실패 문구 (2026-11-29 결정: 아이디가 없는지, 비밀번호가 틀렸는지 구분)", () => {
+  it("비밀번호가 틀리면 남은 기회를 알려 준다", () => {
+    expect(wrongPasswordMessage(2)).toBe(`비밀번호가 틀렸습니다. 2번 더 틀리면 계정이 잠깁니다.`);
+    expect(wrongPasswordMessage(1)).toContain("1번 더");
+  });
+  it("남은 기회를 모르면(기록 실패) 틀렸다는 것만", () => {
+    expect(wrongPasswordMessage(null)).toBe("비밀번호가 틀렸습니다.");
   });
 });

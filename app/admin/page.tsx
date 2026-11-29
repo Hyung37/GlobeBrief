@@ -1,5 +1,6 @@
 "use client";
-// 관리자 화면: 가입 신청 승인·거절, 회원 탈퇴 처리, 비밀번호 재설정(로그인 3번 실패로 잠긴 계정 풀기).
+// 관리자 화면: 아이디·비밀번호 찾기 요청 처리(2026-11-29, AdminAccountRequests), 가입 신청 승인·거절, 회원 탈퇴 처리,
+// 비밀번호 재설정(로그인 3번 실패로 잠긴 계정 풀기 — 임시 비밀번호 표시를 켜 회원이 로그인하면 바꾸라는 배너가 뜬다).
 // 권한은 서버(requireAdmin)가 세션으로 확인한다 — 이 화면은 보여 주기만. 관리자 지정은 환경 변수 ADMIN_USER_IDS (docs/RUNBOOK.md 5-1).
 import { Fragment, useState } from "react";
 import type { AdminUserRow } from "@/lib/auth/member";
@@ -10,6 +11,7 @@ import { formatDateTime } from "@/lib/client/format";
 import { useApp } from "@/components/providers/AppProvider";
 import { StateBox } from "@/components/shared/ui";
 import { checkPassword } from "@/lib/auth/rules";
+import { AdminAccountRequests } from "@/components/brief/AdminAccountRequests";
 
 export default function AdminPage() {
   const acc = useAccount();
@@ -56,8 +58,8 @@ export default function AdminPage() {
       setMessage({
         tone: "ok",
         text: t(
-          `${who} 비밀번호를 바꾸고 잠금을 풀었습니다. 본인에게 임시 비밀번호를 직접 알려 주고, 로그인 후 설정에서 바꾸게 하세요.`,
-          `Reset the password for ${who} and unlocked the account. Tell them the temporary password directly and ask them to change it in Settings.`,
+          `${who} 비밀번호를 바꾸고 잠금을 풀었습니다. 가입한 학교 이메일로 임시 비밀번호를 알려 주세요 — 로그인하면 바꾸라는 안내가 뜹니다.`,
+          `Reset the password for ${who} and unlocked the account. Send the temporary password to their school email — they'll be asked to change it after logging in.`,
         ),
       });
       setReset(null);
@@ -155,8 +157,8 @@ export default function AdminPage() {
                     </button>
                     <p className="w-full text-xs text-muted">
                       {t(
-                        "본인 확인 후 바꾸세요. 임시 비밀번호는 본인에게만 직접 알려 주고, 로그인 후 설정 → 비밀번호 변경에서 바꾸게 안내하세요.",
-                        "Verify the person first. Share the temporary password only with them and ask them to change it in Settings → Change password.",
+                        "본인 확인 후 바꾸세요. 임시 비밀번호는 가입한 학교 이메일로만 알려 주세요. 회원이 로그인하면 바꾸라는 안내가 뜹니다.",
+                        "Verify the person first. Send the temporary password only to their registered school email. They'll be asked to change it after logging in.",
                       )}
                     </p>
                   </form>
@@ -179,6 +181,7 @@ export default function AdminPage() {
           "Check names and student IDs against the class roster and approve only people in the class. Declining or removing a member deletes the account and personal records immediately. A member marked 'Locked' after 3 wrong passwords is unlocked when you reset their password after verifying them.",
         )}
       </p>
+      <AdminAccountRequests onUsersChanged={reload} />
       {message && (
         <p role="status" className={`rounded-xl px-4 py-2 text-sm font-semibold ${message.tone === "ok" ? "bg-accent-soft text-accent" : "bg-bad-soft text-bad"}`}>
           {message.text}

@@ -78,6 +78,7 @@ vi.mock("@/lib/auth/server", async (orig) => ({
   requireLiveMode: () => {},
   assertSameOriginJson: () => {},
   accountOf: async () => ({ id: USER_ID, email: EMAIL, username: "tester1", status: "approved", role: "member" }),
+  requireAdmin: async () => ({ id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", email: null, username: "admin1", status: "approved", role: "admin" }),
 }));
 
 const post = (body: unknown) => new Request("http://localhost/api/auth/change-password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -111,6 +112,13 @@ describe("설정 → 비밀번호 변경", () => {
     expect(auth.meta.member_status).toBe("approved");
   });
 
+  it("관리자가 정해 준 임시 비밀번호를 바꾸면 '임시 비밀번호' 표시가 지워진다", async () => {
+    auth.meta = { ...auth.meta, temp_password: true };
+    const { POST } = await import("@/app/api/auth/change-password/route");
+    expect((await POST(post({ currentPassword: "old1234a", newPassword: "new1234b" }))).status).toBe(200);
+    expect(auth.meta.temp_password).toBeUndefined();
+  });
+
   it("바꾼 뒤 이 기기 다시 로그인이 실패하면(예: 시도 과다 429) 성공으로만 답하지 않고 '다시 로그인'을 알린다", async () => {
     // 2026-11-29 리뷰: 예전엔 다시 로그인 실패를 로그로만 남기고 changed:true — 화면은 성공인데 이 기기는 로그아웃돼 있었다
     thisDevice.auth.signInWithPassword.mockResolvedValueOnce({ data: { user: null }, error: { status: 429, message: "Too many requests" } });
@@ -131,5 +139,20 @@ describe("설정 → 비밀번호 변경", () => {
     expect(auth.password).toBe("old1234a");
     expect([...auth.sessions].sort()).toEqual(["other-device", "this-device"]);
     expect(adminClient.auth.admin.updateUserById).not.toHaveBeenCalled();
+  });
+});
+
+describe("관리자 비밀번호 재설정 (/api/admin/users/[id] reset_password)", () => {
+  const req = (b: unknown) => new Request(`http://localhost/api/admin/users/${USER_ID}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+  const ctx = { params: Promise.resolve({ id: USER_ID }) };
+
+  it("비밀번호를 바꾸고 잠금을 풀며, 로그인하면 '지금 바꿔 주세요'가 뜨도록 임시 비밀번호 표시를 켠다", async () => {
+    auth.meta = { provider: "email", member_status: "approved", login_failures: 3, locked_at: "t" };
+    const { POST } = await import("@/app/api/admin/users/[id]/route");
+    const res = await POST(req({ action: "reset_password", password: "Temp1234x" }), ctx);
+    expect(res.status).toBe(200);
+    expect(auth.password).toBe("Temp1234x");
+    expect(auth.meta).toEqual({ provider: "email", member_status: "approved", temp_password: true });
+    expect(auth.sessions.size).toBe(0); // 관리자 키로 바꾸면 그 회원의 기존 로그인은 모두 끊긴다
   });
 });

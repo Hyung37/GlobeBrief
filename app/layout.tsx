@@ -6,6 +6,7 @@ import { AppProvider } from "@/components/providers/AppProvider";
 import { TopBar } from "@/components/brief/TopBar";
 import { LegalLinks } from "@/components/shared/LegalLinks";
 import { MemberGate } from "@/components/shared/MemberGate";
+import { TempPasswordBanner } from "@/components/shared/TempPasswordBanner";
 
 export const metadata: Metadata = {
   title: "GlobeBrief",
@@ -21,6 +22,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="flex min-h-dvh flex-col">
         <AppProvider>
           <TopBar />
+          <TempPasswordBanner />
           <main className="mx-auto w-full max-w-[1680px] flex-1 px-4 pb-6 pt-4 md:pb-8">
             <MemberGate>{children}</MemberGate>
           </main>
