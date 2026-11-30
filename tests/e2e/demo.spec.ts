@@ -154,6 +154,25 @@ test.describe("design 2026-11-11 (globe-test)", () => {
     await expect(page.getByText("뉴스 준비 중")).toBeVisible();
   });
 
+  test("news AI analysis filter: 전체 · 분석 완료 · 분석 대기 chips, kept in the address with the category; bad value is refused", async ({ page, request }) => {
+    expect((await request.get("/api/news?analysis=ready")).status()).toBe(200);
+    expect((await request.get("/api/news?analysis=failed")).status()).toBe(400);
+    await withoutGlobe(page);
+    await page.goto("/news");
+    const chips = page.getByRole("group", { name: "AI 분석 상태" });
+    await expect(chips.getByRole("button", { name: "전체" })).toHaveAttribute("aria-pressed", "true");
+    const asked = page.waitForRequest((r) => r.url().includes("/api/news") && r.url().includes("analysis=pending"));
+    await chips.getByRole("button", { name: "분석 대기" }).click();
+    await asked; // 고른 상태로 서버에 다시 묻는다
+    await expect(page).toHaveURL(/[?&]analysis=pending/);
+    await expect(chips.getByRole("button", { name: "분석 대기" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText("분석을 기다리는 기사가 없습니다")).toBeVisible(); // 시연 모드에는 기사가 없다
+    await page.getByRole("group", { name: "뉴스 분야" }).getByRole("button", { name: "사회" }).click(); // 분야와 함께
+    await expect(page).toHaveURL(/analysis=pending.*category=society|category=society.*analysis=pending/);
+    await chips.getByRole("button", { name: "전체" }).click();
+    await expect(page).not.toHaveURL(/[?&]analysis=/);
+  });
+
   test("home: news category chips switch and still show 준비 중", async ({ page }) => {
     await page.goto("/?country=");
     const news = page.getByRole("complementary", { name: "오늘의 글로벌 뉴스" });

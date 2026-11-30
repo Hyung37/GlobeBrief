@@ -18,6 +18,10 @@ export const CATEGORIES = ["economy", "politics", "technology", "society"] as co
 export type Category = (typeof CATEGORIES)[number];
 
 export type AnalysisStatus = "ready" | "pending" | "failed" | "disabled";
+/** 뉴스 목록 거르기 (2026-11-30): 분석 완료 / 분석 대기. 실패·중지는 "전체"에서만 */
+export const ANALYSIS_FILTERS = ["ready", "pending"] as const satisfies readonly AnalysisStatus[];
+export type AnalysisFilter = (typeof ANALYSIS_FILTERS)[number];
+export const isAnalysisFilter = (v: unknown): v is AnalysisFilter => (ANALYSIS_FILTERS as readonly unknown[]).includes(v);
 
 export interface Country {
   code: string;

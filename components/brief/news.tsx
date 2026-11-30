@@ -3,7 +3,7 @@
 // 데이터는 기존 /api/news (live: 수집·분석된 실제 기사, demo: 비어 있음 → "준비 중").
 import Link from "next/link";
 import { useState } from "react";
-import { CATEGORIES, type ArticleCard, type Category } from "@/lib/contracts/domain";
+import { ANALYSIS_FILTERS, CATEGORIES, type AnalysisFilter, type ArticleCard, type Category } from "@/lib/contracts/domain";
 import { useApi } from "@/lib/client/hooks";
 import { relativeTime } from "@/lib/client/format";
 import { useApp } from "../providers/AppProvider";
@@ -54,6 +54,28 @@ export function CategoryChips({
           className={`shrink-0 rounded-full font-semibold transition-colors ${lg ? "px-5 py-2.5 text-sm sm:text-base" : "px-3 py-1 text-xs"} ${value === c ? "bg-accent text-white" : "bg-soft text-ink-2 hover:bg-accent-soft"}`}
         >
           {c ? categoryLabel(c, lang) : t("전체", "All")}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** AI 분석 상태 칩 (전체 · 분석 완료 · 분석 대기, 2026-11-30) — 뉴스 화면에서 분야 칩 아래. 실패·중지 기사는 "전체"에서만 */
+export function AnalysisChips({ value, onChange }: { value: AnalysisFilter | null; onChange(v: AnalysisFilter | null): void }) {
+  const { t } = useApp();
+  const label: Record<AnalysisFilter, string> = { ready: t("분석 완료", "Analyzed"), pending: t("분석 대기", "Analysis pending") };
+  return (
+    <div role="group" aria-label={t("AI 분석 상태", "AI analysis status")} className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible">
+      <span className="shrink-0 pr-1 text-sm font-bold text-muted">{t("AI 분석", "AI analysis")}</span>
+      {[null, ...ANALYSIS_FILTERS].map((v) => (
+        <button
+          key={v ?? "all"}
+          type="button"
+          aria-pressed={value === v}
+          onClick={() => onChange(v)}
+          className={`shrink-0 rounded-full px-5 py-2.5 text-sm font-semibold transition-colors sm:text-base ${value === v ? "bg-accent text-white" : "bg-soft text-ink-2 hover:bg-accent-soft"}`}
+        >
+          {v ? label[v] : t("전체", "All")}
         </button>
       ))}
     </div>

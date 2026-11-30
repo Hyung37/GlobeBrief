@@ -1,10 +1,10 @@
 "use client";
-// 뉴스: 수집·분석된 기사 전체 목록 (분야 · 국가로 거르기, 더 보기)
+// 뉴스: 수집·분석된 기사 전체 목록 (분야 · AI 분석 상태 · 국가로 거르기, 검색, 더 보기)
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createImeEnter } from "@/lib/client/ime-enter";
-import { CATEGORIES, type ArticleCard, type Category } from "@/lib/contracts/domain";
+import { CATEGORIES, isAnalysisFilter, type ArticleCard, type Category } from "@/lib/contracts/domain";
 import { cleanNewsQuery, NEWS_QUERY_MAX } from "@/lib/news-search";
 import { apiFetch } from "@/lib/client/api";
 import { useApi } from "@/lib/client/hooks";
@@ -13,7 +13,7 @@ import { COUNTRY_BY_CODE } from "@/lib/countries";
 import { useApp } from "../providers/AppProvider";
 import { Flag } from "../shared/Flag";
 import { ArticleRow, StateBox } from "../shared/ui";
-import { CategoryChips } from "./news";
+import { AnalysisChips, CategoryChips } from "./news";
 
 export function NewsPage() {
   const { t, lang, timezone, mode, errorText } = useApp();
@@ -21,6 +21,9 @@ export function NewsPage() {
   const sp = useSearchParams();
   const rawCat = sp.get("category");
   const category = (CATEGORIES as readonly string[]).includes(rawCat ?? "") ? (rawCat as Category) : null;
+  // AI 분석 상태 (주소 ?analysis=ready|pending, 2026-11-30) — 없으면 전체
+  const rawAnalysis = sp.get("analysis");
+  const analysis = isAnalysisFilter(rawAnalysis) ? rawAnalysis : null;
   const rawCountry = sp.get("country")?.toUpperCase() ?? null;
   const country = rawCountry && COUNTRY_BY_CODE.has(rawCountry) ? rawCountry : null;
   // 뉴스 검색어 (주소 ?q=) — 제목(원문·번역)·본문에 들어 있는 기사만
@@ -30,6 +33,7 @@ export function NewsPage() {
 
   const qs = new URLSearchParams({ limit: "20" });
   if (category) qs.set("category", category);
+  if (analysis) qs.set("analysis", analysis);
   if (country) qs.set("country", country);
   if (query) qs.set("q", query);
   const url = `/api/news?${qs}`;
@@ -143,6 +147,9 @@ export function NewsPage() {
           </p>
         )}
         <CategoryChips size="lg" value={category} onChange={(v) => setQuery({ category: v })} />
+        <div className="mt-3">
+          <AnalysisChips value={analysis} onChange={(v) => setQuery({ analysis: v })} />
+        </div>
         <div className="mt-4">
           {state.status === "loading" || state.status === "idle" ? (
             <StateBox kind="loading" title={t("뉴스 불러오는 중", "Loading news")} />
@@ -156,6 +163,10 @@ export function NewsPage() {
                 `제목·본문에 “${query}”가 들어 있는 기사가 없습니다. 다른 단어로 찾아 보세요.`,
                 `No article has “${query}” in its title or body. Try another word.`,
               )}
+            </StateBox>
+          ) : items.length === 0 && analysis ? (
+            <StateBox kind="empty" title={analysis === "ready" ? t("분석 완료된 기사가 없습니다", "No analyzed articles") : t("분석을 기다리는 기사가 없습니다", "No articles waiting for analysis")}>
+              {t("다른 분야를 고르거나 AI 분석을 '전체'로 바꿔 보세요.", "Pick another category or set AI analysis to “All”.")}
             </StateBox>
           ) : items.length === 0 ? (
             <StateBox kind="pending" title={t("뉴스 준비 중", "News coming soon")}>

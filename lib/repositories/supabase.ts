@@ -4,6 +4,7 @@ import { AnalyzeResponse, type EntityType, type Lang } from "../contracts/ai";
 import type {
   ArticleCard,
   ArticleDetail,
+  AnalysisFilter,
   Category,
   Country,
   Entity,
@@ -188,7 +189,7 @@ async function cardsByIds(sb: SupabaseClient, ids: string[]): Promise<Map<string
  */
 async function searchNews(
   sb: SupabaseClient,
-  p: { country?: string; category?: Category; query: string; after: { t: string; id: string } | null; limit: number },
+  p: { country?: string; category?: Category; analysis?: AnalysisFilter; query: string; after: { t: string; id: string } | null; limit: number },
 ): Promise<Page<ArticleCard>> {
   // 따옴표로 감싸 값 안의 점·공백이 검색 문법으로 읽히지 않게 (따옴표·쉼표·괄호는 cleanNewsQuery가 이미 뺐다)
   const pat = `"${likePattern(p.query)}"`;
@@ -202,13 +203,14 @@ async function searchNews(
   // 쪽 위치(수집 시각, id)보다 오래된 것부터 후보를 받는다 — 두 번째 or는 검색어 or와 AND로 묶인다(PostgREST, 2026-11-29 확인)
   if (p.after) a = a.or(olderThan(p.after));
   if (p.category) a = a.eq("category", p.category);
+  if (p.analysis) a = a.eq("analysis_status", p.analysis);
   if (p.country) a = a.eq("filter.country_code", p.country).neq("filter.role", "background");
   let b = sb
     .from("article_localizations")
     .select(
       p.country
-        ? "article_id,article:articles!inner(id,first_seen_at,category,filter:article_countries!inner(country_code,role))"
-        : "article_id,article:articles!inner(id,first_seen_at,category)",
+        ? "article_id,article:articles!inner(id,first_seen_at,category,analysis_status,filter:article_countries!inner(country_code,role))"
+        : "article_id,article:articles!inner(id,first_seen_at,category,analysis_status)",
     )
     .ilike("translated_title", likePattern(p.query))
     // 기사 수집 시각 최신순으로 후보를 받는다 (정렬이 없으면 아무 400개 — 실제로 가장 오래된 기사부터 왔다, 2026-11-29)
@@ -217,6 +219,7 @@ async function searchNews(
     .limit(NEWS_SEARCH_CANDIDATES);
   if (p.after) b = b.or(olderThan(p.after), { referencedTable: "article" });
   if (p.category) b = b.eq("article.category", p.category);
+  if (p.analysis) b = b.eq("article.analysis_status", p.analysis);
   if (p.country) b = b.eq("article.filter.country_code", p.country).neq("article.filter.role", "background");
   const [ra, rb] = await Promise.all([a, b]);
   const fromArticles = must<{ id: string; first_seen_at: string }[]>(ra as never).map((r): SearchHit => ({ id: r.id, first_seen_at: r.first_seen_at }));
@@ -252,9 +255,9 @@ export function supabasePublicRepository(sb: SupabaseClient): PublicRepository {
         }));
     },
 
-    async listNews({ country, category, q: query, cursor, limit }) {
+    async listNews({ country, category, q: query, analysis, cursor, limit }) {
       const after = decodeCursor(cursor);
-      if (query) return searchNews(sb, { country, category, query, after, limit });
+      if (query) return searchNews(sb, { country, category, analysis, query, after, limit });
       // Sort key: first_seen_at (always present). published_at may be null and is shown separately.
       let q = sb
         .from("articles")
@@ -264,6 +267,7 @@ export function supabasePublicRepository(sb: SupabaseClient): PublicRepository {
         .limit(limit + 1);
       if (country) q = q.eq("filter.country_code", country).neq("filter.role", "background");
       if (category) q = q.eq("category", category);
+      if (analysis) q = q.eq("analysis_status", analysis);
       if (after) q = q.or(`first_seen_at.lt.${after.t},and(first_seen_at.eq.${after.t},id.lt.${after.id})`);
       const rows = must<ArticleRow[]>((await q) as never);
       const items = await toCards(sb, rows.slice(0, limit));
