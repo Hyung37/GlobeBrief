@@ -249,6 +249,20 @@ test.describe("design 2026-11-11 (globe-test)", () => {
     await expect(page.getByRole("button", { name: /요청 보내기/ })).toHaveCount(0);
     await expect(guide).toContainText("globebrief026@gmail.com"); // 관리자 이메일 (글자로)
     await expect(page.locator('main a[href^="mailto:"]')).toHaveCount(0); // 메일 쓰기 링크는 만들지 않는다
+    // 메일 양식: 제목·본문을 복사 버튼으로 (예시는 따로 보여 주기만)
+    const form = page.getByRole("region", { name: "메일 양식" });
+    await expect(form).toContainText("[GlobeBrief] 아이디·비밀번호 찾기 요청");
+    await expect(form).toContainText("가입한 학교 이메일:");
+    await expect(form).toContainText("홍길동"); // 작성 예시
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await form.getByRole("button", { name: "본문 복사" }).click();
+    await expect(form.getByRole("status")).toContainText("복사했습니다");
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain("이름:");
+    expect(copied).toContain("요청 내용: 비밀번호 재설정 / 아이디 찾기");
+    expect(copied).not.toContain("홍길동"); // 빈 양식만 복사
+    await form.getByRole("button", { name: "제목 복사" }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("[GlobeBrief] 아이디·비밀번호 찾기 요청");
   });
 
   test("legal pages: footer links to terms·privacy·credits on every page; account deletion is refused in demo", async ({ page, request }) => {

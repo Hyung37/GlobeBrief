@@ -5,7 +5,7 @@
 // (예전: 요청 양식 → DB 저장 → 관리자 화면. 이메일은 글자로만 보여 주고 메일 쓰기 링크는 만들지 않는다)
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { login, signup, toast, useAccount } from "@/lib/client/account";
 import {
   ageOn,
@@ -28,6 +28,7 @@ import {
 import { PUBLIC_DATA_MODE } from "@/lib/public-config";
 import { ApiClientError } from "@/lib/client/api";
 import { ADMIN_EMAIL, operatorInfo } from "@/lib/legal/policy";
+import { accountHelpTemplate } from "@/lib/account-help";
 import { LOGIN_MAX_FAILURES } from "@/lib/auth/member";
 import { useApp } from "@/components/providers/AppProvider";
 
@@ -535,6 +536,74 @@ export function SignupForm() {
 }
 
 /**
+ * 찾기 메일 양식 (2026-12-01): 제목·본문을 복사 버튼으로 복사해 관리자 이메일로 보낸다. 작성 예시는 보여 주기만(복사 대상 아님).
+ * 메일 쓰기 링크는 만들지 않는다. 브라우저가 클립보드를 막으면 글자를 선택해 두고 Ctrl+C로 복사하게 안내한다.
+ */
+function MailTemplate() {
+  const { t, lang } = useApp();
+  const tpl = accountHelpTemplate(lang);
+  const [note, setNote] = useState<string | null>(null);
+  const subjectRef = useRef<HTMLParagraphElement>(null);
+  const bodyRef = useRef<HTMLPreElement>(null);
+
+  const copy = async (text: string, el: HTMLElement | null, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNote(t(`${what}을 복사했습니다.`, `Copied the ${what}.`));
+    } catch {
+      // 클립보드가 막힌 브라우저: 글자를 선택해 두고 직접 복사하게
+      if (el) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+      }
+      setNote(t(`${what}을 선택했습니다. Ctrl+C(맥은 ⌘+C)로 복사하세요.`, `Selected the ${what}. Press Ctrl+C (⌘+C on Mac) to copy.`));
+    }
+  };
+  const btn = "shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-accent ring-1 ring-accent/30 hover:bg-accent-soft";
+
+  return (
+    <section aria-label={t("메일 양식", "Email template")} className="mt-4 rounded-2xl p-4 ring-1 ring-line">
+      <h2 className="text-sm font-bold">{t("메일 양식 — 복사해서 채워 보내 주세요", "Email template — copy, fill in and send")}</h2>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-muted">{t("제목", "Subject")}</p>
+          <p ref={subjectRef} className="break-words text-sm font-semibold">
+            {tpl.subject}
+          </p>
+        </div>
+        <button type="button" onClick={() => void copy(tpl.subject, subjectRef.current, t("제목", "subject"))} className={btn}>
+          {t("제목 복사", "Copy subject")}
+        </button>
+      </div>
+      <div className="mt-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-semibold text-muted">{t("본문", "Body")}</p>
+          <button type="button" onClick={() => void copy(tpl.body, bodyRef.current, t("본문", "body"))} className={btn}>
+            {t("본문 복사", "Copy body")}
+          </button>
+        </div>
+        <pre ref={bodyRef} className="mt-1.5 whitespace-pre-wrap rounded-xl bg-soft px-3.5 py-3 font-sans text-sm leading-relaxed">
+          {tpl.body}
+        </pre>
+      </div>
+      <p role="status" className="mt-2 min-h-4 text-xs font-semibold text-accent">
+        {note}
+      </p>
+      <div className="mt-2 rounded-xl border border-dashed border-line px-3.5 py-2.5">
+        <p className="text-xs font-semibold text-muted">{t("작성 예시", "Example")}</p>
+        <pre className="mt-1 whitespace-pre-wrap font-sans text-xs leading-relaxed text-ink-2">{tpl.example}</pre>
+      </div>
+      <p className="mt-2 text-xs text-muted">
+        {t("기존 비밀번호는 적지 마세요. 가입한 학교 이메일에서 보내면 확인이 빠릅니다.", "Don't include your old password. Sending from your school email speeds up the check.")}
+      </p>
+    </section>
+  );
+}
+
+/**
  * 아이디·비밀번호 찾기 (2026-12-01 변경): 관리자 이메일(ADMIN_EMAIL)로 직접 연락하는 방법만 안내한다.
  * 관리자가 이름·학번·학교 이메일을 가입 정보와 확인하고 /admin 회원 목록에서 비밀번호를 초기화한 뒤 아이디·임시 비밀번호를 알려 준다.
  * 입력 양식·저장은 없다. 이메일은 글자로만(한 번 누르면 전체 선택) — 메일 쓰기 링크는 만들지 않는다.
@@ -588,6 +657,7 @@ export function AccountHelpGuide() {
         <p className="text-xs font-semibold text-muted">{t("관리자 이메일", "Admin email")}</p>
         <p className="mt-0.5 select-all text-lg font-extrabold text-accent">{ADMIN_EMAIL}</p>
       </div>
+      <MailTemplate />
       <ol aria-label={t("찾는 순서", "Steps")} className="mt-6 space-y-4">
         {steps.map(([title, body], i) => (
           <li key={title} className="flex gap-3">
