@@ -18,8 +18,7 @@ with checks(file, applied) as (
   ('20261118130000_drop_translated_text.sql', exists (select 1 from pg_constraint where conname = 'article_localizations_no_translated_excerpt')),
   ('20261118140000_member_approval.sql', to_regprocedure('public.is_member()') is not null and exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'articles' and policyname = 'articles_read' and qual like '%is_member%')),
   ('20261129000000_login_attempts.sql', to_regprocedure('public.reserve_login_attempt(uuid,integer)') is not null),
-  ('20261129010000_personal_member_only.sql', exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'interests' and policyname = 'interests_ins' and with_check like '%is_member%')),
-  ('20261129020000_account_requests.sql', to_regclass('public.account_requests') is not null)
+  ('20261129010000_personal_member_only.sql', exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'interests' and policyname = 'interests_ins' and with_check like '%is_member%'))
 )
 select file as "마이그레이션", case when applied then '적용됨' else '안 됨 ← 실행 필요' end as "상태"
 from checks

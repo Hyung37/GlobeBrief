@@ -106,7 +106,7 @@ test.describe("API contract", () => {
     expect((await r.json()).error.code).toBe("DEMO_MODE");
     const me = await (await request.get("/api/auth/me")).json();
     expect(me.data.user).toBeNull();
-    for (const path of ["/api/auth/signup", "/api/auth/login", "/api/auth/change-password", "/api/auth/account-request"]) {
+    for (const path of ["/api/auth/signup", "/api/auth/login", "/api/auth/change-password"]) {
       const res = await request.post(path, { data: { username: "hong_gd", password: "pass1234", birthDate: "2000-01-01", gender: "unknown" } });
       expect(res.status(), path).toBe(409);
       expect((await res.json()).error.code).toBe("DEMO_MODE");
@@ -233,19 +233,22 @@ test.describe("design 2026-11-11 (globe-test)", () => {
     await expect(page.getByRole("button", { name: "로그인" })).toBeDisabled();
   });
 
-  test("forgot ID/password: the login page links to a request form (name·student ID·school email) that goes to the admin; submit disabled in demo", async ({ page }) => {
+  // 2026-12-01: 요청 양식(DB 저장) 대신 "관리자에게 연락" 안내만 — 관리자 이메일은 글자로만 보여 준다(메일 쓰기 링크 없음)
+  test("forgot ID/password: the login page links to a guide — email the admin (shown as text) with name·student ID·school email; no form, no mail link", async ({ page, request }) => {
+    expect((await request.post("/api/auth/account-request", { data: {} })).status()).toBe(404); // 예전 요청 API는 없다
     await page.goto("/login");
     await page.getByRole("link", { name: "아이디·비밀번호 찾기" }).click();
     await expect(page).toHaveURL(/\/account-help$/);
     await expect(page.getByRole("heading", { level: 1, name: "아이디·비밀번호 찾기" })).toBeVisible();
-    await expect(page.getByRole("note")).toContainText("양식 미리보기");
-    for (const l of ["이름", "학번", "학교 이메일"]) await expect(page.getByLabel(l, { exact: true })).toBeVisible();
-    await expect(page.getByRole("checkbox", { name: /비밀번호 재설정/ })).toBeChecked(); // 기본은 비밀번호 재설정
-    await expect(page.getByRole("checkbox", { name: /아이디 찾기/ })).not.toBeChecked();
-    await page.getByRole("checkbox", { name: /아이디 찾기/ }).check();
-    await expect(page.getByText(/결과|가입한 학교 이메일로 알려 드립니다/).first()).toBeVisible();
-    await expect(page.getByText(/접수 30일 뒤 삭제/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "관리자에게 요청 보내기" })).toBeDisabled();
+    const guide = page.getByRole("list", { name: "찾는 순서" });
+    await expect(guide.getByRole("listitem")).toHaveCount(4);
+    await expect(guide).toContainText("관리자 이메일");
+    await expect(guide).toContainText("이름·학번·가입한 학교 이메일");
+    await expect(guide).toContainText("임시 비밀번호");
+    await expect(page.getByRole("textbox")).toHaveCount(0); // 입력 양식 없음
+    await expect(page.getByRole("button", { name: /요청 보내기/ })).toHaveCount(0);
+    await expect(guide).toContainText("globebrief026@gmail.com"); // 관리자 이메일 (글자로)
+    await expect(page.locator('main a[href^="mailto:"]')).toHaveCount(0); // 메일 쓰기 링크는 만들지 않는다
   });
 
   test("legal pages: footer links to terms·privacy·credits on every page; account deletion is refused in demo", async ({ page, request }) => {

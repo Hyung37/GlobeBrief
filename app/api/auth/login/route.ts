@@ -3,13 +3,14 @@ import { accountOf, assertSameOriginJson, requireLiveMode, userOf } from "@/lib/
 import { loginEmail, validateLogin } from "@/lib/auth/rules";
 import { findLoginAccount } from "@/lib/auth/admin-users";
 import { LOGIN_MAX_FAILURES, loginLockOf, withLoginFailure, withLoginReset, wrongPasswordMessage } from "@/lib/auth/member";
+import { ADMIN_EMAIL } from "@/lib/legal/policy";
 import { clientIp, createRateLimiter, LOGIN_LIMITS } from "@/lib/auth/rate-limit";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { issueSessionMark } from "@/lib/auth/session-cookie";
 
 const locked = () =>
-  new ApiError(403, "ACCOUNT_LOCKED", `비밀번호를 ${LOGIN_MAX_FAILURES}번 틀려 계정이 잠겼습니다. '아이디·비밀번호 찾기'로 관리자에게 재설정을 요청하세요.`);
+  new ApiError(403, "ACCOUNT_LOCKED", `비밀번호를 ${LOGIN_MAX_FAILURES}번 틀려 계정이 잠겼습니다. 관리자 이메일(${ADMIN_EMAIL})로 연락해 비밀번호 재설정을 요청하세요.`);
 const unknownUsername = () => new ApiError(401, "UNKNOWN_USERNAME", "존재하지 않는 아이디입니다. 아이디를 확인해 주세요.");
 const wrongPassword = (left: number | null) => new ApiError(401, "WRONG_PASSWORD", wrongPasswordMessage(left));
 

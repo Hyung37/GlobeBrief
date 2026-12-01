@@ -59,11 +59,6 @@ export async function login(username: string, password: string, remember = false
   apply(data);
 }
 
-/** 아이디·비밀번호 찾기 요청 (로그인 없이). 서버는 일치 여부와 상관없이 같은 답만 준다 — 결과는 관리자가 학교 이메일로 알려 준다 */
-export async function requestAccountHelp(input: { kinds: ("username" | "password")[]; fullName: string; studentId: string; schoolEmail: string; website?: string }) {
-  await apiFetch<{ received: true }>("/api/auth/account-request", { method: "POST", body: JSON.stringify(input) });
-}
-
 /** 가입 신청: 계정은 관리자 승인 대기로 만들어지고 로그인되지 않는다 (승인 후 로그인) */
 export async function signup(input: SignupRequest) {
   await apiFetch<{ pending: true }>("/api/auth/signup", { method: "POST", body: JSON.stringify(input) });

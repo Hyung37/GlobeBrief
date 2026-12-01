@@ -1,9 +1,9 @@
 "use client";
-// 관리자 화면: 아이디·비밀번호 찾기 요청 처리(2026-11-29, AdminAccountRequests), 가입 신청 승인·거절, 회원 탈퇴 처리,
-// 비밀번호 재설정(로그인 3번 실패로 잠긴 계정 풀기 — 임시 비밀번호 표시를 켜 회원이 로그인하면 바꾸라는 배너가 뜬다).
+// 관리자 화면: 가입 신청 승인·거절, 회원 탈퇴 처리, 비밀번호 재설정(로그인 3번 실패로 잠긴 계정 풀기 — 임시 비밀번호 표시를 켜
+// 회원이 로그인하면 바꾸라는 배너가 뜬다). 아이디·비밀번호 찾기는 회원이 관리자에게 직접 연락하면(2026-12-01) 회원 검색으로 찾아 재설정한다.
 // 권한은 서버(requireAdmin)가 세션으로 확인한다 — 이 화면은 보여 주기만. 관리자 지정은 환경 변수 ADMIN_USER_IDS (docs/RUNBOOK.md 5-1).
 import { Fragment, useState } from "react";
-import type { AdminUserRow } from "@/lib/auth/member";
+import { matchesMemberSearch, type AdminUserRow } from "@/lib/auth/member";
 import { apiFetch } from "@/lib/client/api";
 import { useApi } from "@/lib/client/hooks";
 import { useAccount } from "@/lib/client/account";
@@ -11,7 +11,6 @@ import { formatDateTime } from "@/lib/client/format";
 import { useApp } from "@/components/providers/AppProvider";
 import { StateBox } from "@/components/shared/ui";
 import { checkPassword } from "@/lib/auth/rules";
-import { AdminAccountRequests } from "@/components/brief/AdminAccountRequests";
 
 export default function AdminPage() {
   const acc = useAccount();
@@ -21,6 +20,8 @@ export default function AdminPage() {
   const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   /** 비밀번호 재설정 칸을 연 계정과 입력한 임시 비밀번호 */
   const [reset, setReset] = useState<{ id: string; password: string } | null>(null);
+  /** 회원 검색어 (이름·학번·학교 이메일·아이디) */
+  const [query, setQuery] = useState("");
 
   if (acc.status === "loading") return <StateBox kind="loading" title={t("확인 중", "Checking")} />;
   if (acc.user?.role !== "admin") return <StateBox kind="unsupported" title={t("관리자만 쓸 수 있는 화면입니다", "Only admins can use this page")} />;
@@ -58,8 +59,8 @@ export default function AdminPage() {
       setMessage({
         tone: "ok",
         text: t(
-          `${who} 비밀번호를 바꾸고 잠금을 풀었습니다. 가입한 학교 이메일로 임시 비밀번호를 알려 주세요 — 로그인하면 바꾸라는 안내가 뜹니다.`,
-          `Reset the password for ${who} and unlocked the account. Send the temporary password to their school email — they'll be asked to change it after logging in.`,
+          `${who} 비밀번호를 바꾸고 잠금을 풀었습니다. 본인에게 아이디와 임시 비밀번호를 직접 알려 주세요 — 로그인하면 바꾸라는 안내가 뜹니다.`,
+          `Reset the password for ${who} and unlocked the account. Give them their ID and the temporary password directly — they'll be asked to change it after logging in.`,
         ),
       });
       setReset(null);
@@ -73,6 +74,7 @@ export default function AdminPage() {
   const rows = state.status === "ok" ? state.data.data : [];
   const pending = rows.filter((r) => r.status === "pending");
   const members = rows.filter((r) => r.status === "approved");
+  const shown = members.filter((r) => matchesMemberSearch(r, query));
 
   const table = (list: AdminUserRow[], kind: "pending" | "member") => (
     <div className="overflow-x-auto">
@@ -157,8 +159,8 @@ export default function AdminPage() {
                     </button>
                     <p className="w-full text-xs text-muted">
                       {t(
-                        "본인 확인 후 바꾸세요. 임시 비밀번호는 가입한 학교 이메일로만 알려 주세요. 회원이 로그인하면 바꾸라는 안내가 뜹니다.",
-                        "Verify the person first. Send the temporary password only to their registered school email. They'll be asked to change it after logging in.",
+                        "이름·학번·학교 이메일이 가입 정보와 같은지 확인한 뒤 바꾸세요. 아이디와 임시 비밀번호는 본인에게만 직접 알려 주세요. 회원이 로그인하면 바꾸라는 안내가 뜹니다.",
+                        "Check that the name, student ID and school email match the sign-up first. Give the ID and temporary password only to that person. They'll be asked to change it after logging in.",
                       )}
                     </p>
                   </form>
@@ -177,11 +179,10 @@ export default function AdminPage() {
       <h1 className="text-2xl font-extrabold tracking-tight">{t("관리자 · 회원 관리", "Admin · Members")}</h1>
       <p className="text-sm text-muted">
         {t(
-          "이름·학번을 수강생 명단과 대조해 수업 관계자만 승인하세요. 거절하거나 탈퇴 처리하면 계정과 개인 기록이 즉시 삭제됩니다. 비밀번호를 3번 틀려 '잠김'이 된 회원은 본인 확인 후 비밀번호를 재설정하면 풀립니다.",
-          "Check names and student IDs against the class roster and approve only people in the class. Declining or removing a member deletes the account and personal records immediately. A member marked 'Locked' after 3 wrong passwords is unlocked when you reset their password after verifying them.",
+          "이름·학번을 수강생 명단과 대조해 수업 관계자만 승인하세요. 거절하거나 탈퇴 처리하면 계정과 개인 기록이 즉시 삭제됩니다. 아이디·비밀번호를 잊었거나 3번 틀려 '잠김'이 된 회원이 연락하면, 아래 검색으로 찾아 본인 확인 후 비밀번호를 재설정하고 아이디와 임시 비밀번호를 직접 알려 주세요.",
+          "Check names and student IDs against the class roster and approve only people in the class. Declining or removing a member deletes the account and personal records immediately. When a member who forgot their ID or password (or is 'Locked' after 3 wrong passwords) contacts you, find them with the search below, verify them, reset the password and give them their ID and temporary password directly.",
         )}
       </p>
-      <AdminAccountRequests onUsersChanged={reload} />
       {message && (
         <p role="status" className={`rounded-xl px-4 py-2 text-sm font-semibold ${message.tone === "ok" ? "bg-accent-soft text-accent" : "bg-bad-soft text-bad"}`}>
           {message.text}
@@ -200,8 +201,22 @@ export default function AdminPage() {
             {pending.length ? table(pending, "pending") : <p className="mt-2 text-sm text-muted">{t("대기 중인 가입 신청이 없습니다.", "No pending sign-up requests.")}</p>}
           </section>
           <section className="rounded-2xl bg-white p-5 shadow-[var(--shadow-card)]">
-            <h2 className="font-bold">{t(`회원 ${members.length}명`, `Members: ${members.length}`)}</h2>
-            {table(members, "member")}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-bold">{t(`회원 ${members.length}명`, `Members: ${members.length}`)}</h2>
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label={t("회원 검색", "Search members")}
+                placeholder={t("이름·학번·학교 이메일·아이디로 검색", "Search by name, student ID, school email or ID")}
+                className="h-10 w-full max-w-sm rounded-xl bg-soft px-3.5 text-sm ring-1 ring-line outline-none focus:bg-white focus:ring-2 focus:ring-accent"
+              />
+            </div>
+            {shown.length ? (
+              table(shown, "member")
+            ) : (
+              <p className="mt-3 text-sm text-muted">{t("검색과 맞는 회원이 없습니다.", "No members match your search.")}</p>
+            )}
           </section>
         </>
       )}

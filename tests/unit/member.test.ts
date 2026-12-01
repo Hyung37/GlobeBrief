@@ -7,6 +7,7 @@ import {
   memberAccess,
   memberInfoOf,
   memberStatusOf,
+  matchesMemberSearch,
   parseAdminAction,
   parseAdminIds,
   parseRole,
@@ -137,5 +138,21 @@ describe("isPublicPath (로그인 없이 열리는 화면)", () => {
   it("뉴스·기사·시장·종목·AI 브리핑·관심·피드·알림·설정·관리자는 회원만", () => {
     for (const p of ["/news", "/news/abc", "/market", "/stock/KOSPI", "/briefing", "/interests", "/feed", "/notifications", "/settings", "/admin", "/loginx", "/privacy-x"])
       expect(isPublicPath(p), p).toBe(false);
+  });
+});
+
+describe("관리자 회원 검색 (2026-12-01: 관리자에게 연락한 사람을 회원 목록에서 빨리 찾기)", () => {
+  const row = { username: "hong12", full_name: "홍길동", student_id: "202612345", school_email: "Hong@kangnam.ac.kr" };
+  it("이름·학번·학교 이메일·아이디 중 하나에 들어 있으면 찾는다", () => {
+    for (const q of ["홍길동", "길동", "2026123", "hong@kangnam", "hong12"]) expect(matchesMemberSearch(row, q), q).toBe(true);
+  });
+  it("띄어쓰기·대소문자는 무시, 빈 검색어는 모두", () => {
+    expect(matchesMemberSearch(row, "홍 길동")).toBe(true);
+    expect(matchesMemberSearch(row, "HONG@KANGNAM")).toBe(true);
+    expect(matchesMemberSearch(row, "  ")).toBe(true);
+  });
+  it("없으면 false, 가입 정보가 없는 계정도 오류 없이", () => {
+    expect(matchesMemberSearch(row, "김철수")).toBe(false);
+    expect(matchesMemberSearch({ username: null, full_name: null, student_id: null, school_email: null }, "홍")).toBe(false);
   });
 });

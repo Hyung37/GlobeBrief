@@ -138,6 +138,20 @@ export function canAdminResetPassword(actorId: string, target: { id: string; rol
   return { ok: true };
 }
 
+/**
+ * 관리자 회원 검색 (2026-12-01): 관리자에게 연락한 사람을 회원 목록에서 빨리 찾는다.
+ * 이름·학번·학교 이메일·아이디 중 하나에 검색어가 들어 있으면 — 띄어쓰기·대소문자 무시, 빈 검색어는 모두.
+ */
+export function matchesMemberSearch(
+  u: Pick<AdminUserRow, "username" | "full_name" | "student_id" | "school_email">,
+  q: string,
+): boolean {
+  const key = (v: string | null) => (v ?? "").replace(/\s+/g, "").toLowerCase();
+  const needle = key(q);
+  if (!needle) return true;
+  return [u.full_name, u.student_id, u.school_email, u.username].some((v) => key(v).includes(needle));
+}
+
 /** 관리자 화면의 계정 한 줄 (/api/admin/users) */
 export interface AdminUserRow {
   user_id: string;

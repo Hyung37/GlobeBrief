@@ -175,14 +175,6 @@ describe("table grants (Data API exposure)", () => {
     }
   });
 
-  it("account recovery requests (account_requests) are server-only: RLS on, no anon/authenticated access", () => {
-    expect(tables).toContain("account_requests");
-    expect(sql).toMatch(/alter table public\.account_requests enable row level security;/);
-    expect(privsOf("anon", "account_requests").size).toBe(0);
-    expect(privsOf("authenticated", "account_requests").size).toBe(0);
-    expect(withPolicy.has("account_requests")).toBe(false);
-  });
-
   it("tables without any policy are not exposed to anon or authenticated", () => {
     for (const t of tables.filter((x) => !withPolicy.has(x))) {
       expect(privsOf("anon", t).size, `anon ${t}`).toBe(0);
