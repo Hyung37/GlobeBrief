@@ -171,6 +171,32 @@ export interface Preferences {
   timezone: string;
 }
 
+/**
+ * 장 전 AI 예측 한 건 (2026-12-01, 회원 화면용 — /api/predictions). 장 시작 전에 저장된 유효한 예측만 온다.
+ * 예측 칸은 DB 트리거로 고칠 수 없고, 채점 칸(score_status·actual_direction·hit)은 종가가 나오면 채워진다.
+ */
+export interface PredictionView {
+  id: string;
+  instrument_id: string;
+  instrument_name: Localized;
+  market: "KR" | "US";
+  /** 예측한 거래일 (YYYY-MM-DD, 그 시장 날짜) */
+  target_date: string;
+  /** 상승 확률 (5~95) */
+  prob_up: number;
+  direction: "up" | "down";
+  /** AI가 쓴 이유 (한국어·영어) */
+  rationale: Localized;
+  /** 저장 시각 (DB 시계) */
+  created_at: string;
+  market_open_at: string;
+  score_status: "pending" | "scored" | "no_session";
+  actual_direction: "up" | "down" | "flat" | null;
+  hit: boolean | null;
+  /** 참고한 기사 (회원이 읽을 수 있는 것만) — 제목은 번역 제목이 있으면 그것 */
+  evidence: { id: string; title: Localized }[];
+}
+
 export interface ServiceStatus {
   mode: DataMode;
   news_countries: string[];

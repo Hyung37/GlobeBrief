@@ -1,5 +1,5 @@
 "use client";
-// 시장: 한국·미국 대표 지수, 원/달러 환율, 나라별 관심 종목
+// 시장: 장 전 AI 예측(회원, 2026-12-01), 한국·미국 대표 지수, 원/달러 환율, 나라별 관심 종목
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { stockCountry, useAccount } from "@/lib/client/account";
@@ -8,6 +8,7 @@ import { useApp } from "../providers/AppProvider";
 import { Flag } from "../shared/Flag";
 import { Meta } from "../shared/ui";
 import { useOverview } from "./HomeDashboard";
+import { PredictionsPanel } from "./PredictionsPanel";
 import { Change, fmtDate, fmtPrice, quoteErrorText, quoteHint, quoteLabel, quoteWarningText, Spark, StockRow, stockHref } from "./market";
 import { SearchBox } from "./Search";
 
@@ -120,6 +121,7 @@ export function MarketPage() {
           </p>
         )}
       </div>
+      <PredictionsPanel />
       {error && <p className="rounded-xl bg-bad-soft p-3 text-sm text-bad">{t(`시세를 불러오지 못했습니다: ${error}`, "Couldn't load market data.")}</p>}
       <section className="rounded-3xl bg-white p-5 shadow-card">
         <h2 className="text-xl font-extrabold">{t("환율", "Exchange rate")}</h2>

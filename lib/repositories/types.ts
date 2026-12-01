@@ -5,6 +5,7 @@ import type {
   Bar,
   AnalysisFilter,
   Category,
+  PredictionView,
   Country,
   Entity,
   FeedItem,
@@ -34,6 +35,8 @@ export interface PublicRepository {
   listMarkets(country: string): Promise<Instrument[]>;
   getHistory(id: string, range: HistoryRange): Promise<{ instrument: Instrument; bars: Bar[] } | null>;
   getStatus(): Promise<ServiceStatus>;
+  /** 장 전 AI 예측 (2026-12-01): since(YYYY-MM-DD) 이후 대상 날짜, 장 시작 전에 저장된 것만, 최근 날짜부터 */
+  listPredictions(p: { since: string }): Promise<PredictionView[]>;
 }
 
 /**

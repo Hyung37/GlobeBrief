@@ -173,6 +173,20 @@ test.describe("design 2026-11-11 (globe-test)", () => {
     await expect(page).not.toHaveURL(/[?&]analysis=/);
   });
 
+  test("market: pre-market AI forecast panel on top — experimental label, demo has no records (no fake forecasts)", async ({ page, request }) => {
+    const api = await request.get("/api/predictions");
+    expect(api.status()).toBe(200);
+    expect((await api.json()).data).toEqual([]);
+    expect((await request.get("/api/predictions?days=0")).status()).toBe(400);
+    await withoutGlobe(page);
+    await page.goto("/market");
+    const panel = page.getByRole("region", { name: "장 전 AI 예측" });
+    await expect(panel).toBeVisible();
+    await expect(panel.getByText("실험 기능 · 투자 조언 아님")).toBeVisible();
+    await expect(panel.getByText("시연 모드에는 예측 기록이 없습니다")).toBeVisible();
+    await expect(panel.getByText(/상승 가능성 \d+%/)).toHaveCount(0);
+  });
+
   test("home: news category chips switch and still show 준비 중", async ({ page }) => {
     await page.goto("/?country=");
     const news = page.getByRole("complementary", { name: "오늘의 글로벌 뉴스" });

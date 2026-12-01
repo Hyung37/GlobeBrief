@@ -6,6 +6,7 @@ import type {
   ArticleDetail,
   AnalysisFilter,
   Category,
+  PredictionView,
   Country,
   Entity,
   FeedItem,
@@ -378,6 +379,52 @@ export function supabasePublicRepository(sb: SupabaseClient): PublicRepository {
         instrument: toInstrument(r, last ? { ...last, close: Number(last.close) } : null),
         bars: bars.map((b) => ({ trading_date: b.trading_date, close: Number(b.close) })),
       };
+    },
+
+    async listPredictions({ since }) {
+      type Row = Omit<PredictionView, "instrument_name" | "evidence" | "prob_up"> & { prob_up: number | string; evidence_article_ids: string[] | null };
+      // 장 시작 전에 저장된(유효한) 예측만 — 늦게 저장된 것은 사후에 끼워 맞춘 것처럼 보일 수 있어 화면·집계에서 뺀다
+      const rows = must<Row[]>(
+        await sb
+          .from("predictions")
+          .select("id,instrument_id,market,target_date,prob_up,direction,rationale,evidence_article_ids,created_at,market_open_at,score_status,actual_direction,hit")
+          .eq("before_open", true)
+          .gte("target_date", since)
+          .order("target_date", { ascending: false })
+          .limit(200),
+      );
+      if (!rows.length) return [];
+      const articleIds = [...new Set(rows.flatMap((r) => r.evidence_article_ids ?? []))];
+      const [insts, arts] = await Promise.all([
+        sb.from("instruments").select("id,name_ko,name_en").in("id", [...new Set(rows.map((r) => r.instrument_id))]),
+        articleIds.length
+          ? sb.from("articles").select("id,title,article_localizations(language,translated_title)").in("id", articleIds)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      const names = new Map(must<{ id: string; name_ko: string; name_en: string }[]>(insts as never).map((i) => [i.id, { ko: i.name_ko, en: i.name_en }]));
+      // 회원이 읽을 수 없는 기사(숨김 등)는 DB가 주지 않으므로 목록에서 저절로 빠진다
+      const titles = new Map(
+        must<{ id: string; title: string; article_localizations: { language: string; translated_title: string | null }[] | null }[]>(arts as never).map((a) => {
+          const ko = a.article_localizations?.find((l) => l.language === "ko")?.translated_title;
+          return [a.id, { ko: ko || a.title, en: a.title }];
+        }),
+      );
+      return rows.map((r) => ({
+        id: r.id,
+        instrument_id: r.instrument_id,
+        instrument_name: names.get(r.instrument_id) ?? { ko: r.instrument_id, en: r.instrument_id },
+        market: r.market,
+        target_date: r.target_date,
+        prob_up: Number(r.prob_up),
+        direction: r.direction,
+        rationale: { ko: r.rationale?.ko ?? "", en: r.rationale?.en ?? "" },
+        created_at: r.created_at,
+        market_open_at: r.market_open_at,
+        score_status: r.score_status,
+        actual_direction: r.actual_direction,
+        hit: r.hit,
+        evidence: (r.evidence_article_ids ?? []).filter((id) => titles.has(id)).map((id) => ({ id, title: titles.get(id)! })),
+      }));
     },
 
     async getStatus() {

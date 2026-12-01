@@ -45,6 +45,11 @@ export const demoRepository: PublicRepository = {
     return null;
   },
 
+  // 시연 모드에는 예측 기록이 없다 — 가짜 예측을 만들지 않는다
+  async listPredictions() {
+    return [];
+  },
+
   async getStatus(): Promise<ServiceStatus> {
     return {
       mode: "demo",
