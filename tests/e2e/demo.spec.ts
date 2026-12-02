@@ -619,6 +619,15 @@ test.describe("globe explore mode (2026-11-16)", () => {
     // 접혀 있어도 실패는 감추지 않는다
     await expect(status.getByText(/지진 자료를 불러오지 못함/)).toBeVisible({ timeout: 15_000 });
     await expect(status.getByText(/분쟁 자료를 불러오지 못함/)).toBeVisible({ timeout: 15_000 });
+    // 휴대폰: 기본은 요약 막대 (2026-12-02 — 펼친 칸이 지구본 아래쪽 절반을 가렸음). 펼치기를 눌러야 '레이어 정보'·자세히가 보인다
+    const expand = status.getByRole("button", { name: /펼치기/ });
+    if (vp.width < 640) {
+      await expect(status.getByText("레이어 정보")).toBeHidden();
+      const folded = (await status.boundingBox())!;
+      expect(folded.height).toBeLessThan(vp.height * 0.3);
+      await expand.click();
+      await expect(status.getByText("레이어 정보")).toBeVisible();
+    } else await expect(expand).toBeHidden();
     const more = status.getByRole("button", { name: /자세히/ });
     await expect(more).toHaveAttribute("aria-expanded", "false");
 
@@ -633,6 +642,7 @@ test.describe("globe explore mode (2026-11-16)", () => {
     await expect(status.getByRole("button", { name: /간단히/ })).toHaveAttribute("aria-expanded", "true");
     await page.reload();
     await enter(page).click();
+    if (vp.width < 640) await expand.click({ timeout: 15_000 }); // 휴대폰 요약 막대는 들어갈 때마다 접힌 채로 (지구본을 먼저 보게)
     await expect(status.getByRole("button", { name: /간단히/ })).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 }); // 펼침 기억
   });
 

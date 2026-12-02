@@ -270,36 +270,86 @@ export function LayerStatus({
 }) {
   const { t, lang } = useApp();
   const [detail, toggleDetail] = useStatusDetail();
+  // 좁은 화면(휴대폰): 기본은 레이어마다 개수 한 칸만 보이는 요약 막대 — 펼친 칸은 지구본 아래쪽 절반을 가렸다 (2026-12-02)
+  const [sheet, setSheet] = useState(false);
   const showFlights = on.flights && flightsAllowed;
   const showConflicts = on.conflicts && !!conflicts;
   if (!on.earthquakes && !on.satellites && !showFlights && !showConflicts) return null;
   const locale = localeOf(lang);
+  /** 휴대폰 요약 막대에서는 숨기는 정상 줄 (오류 줄에는 붙이지 않는다 — 실패는 접혀 있어도 보인다) */
+  const full = sheet ? "" : "max-sm:hidden";
+  const chips: { id: LayerId; text: string }[] = [];
+  const chip = (id: LayerId, label: string, value: string | null, error: string | null) => {
+    if (!error) chips.push({ id, text: `${label} ${value ?? "…"}` });
+  };
+  if (on.earthquakes) chip("earthquakes", t("지진", "Quakes"), quakes.data ? t(`${quakes.data.items.length}건`, String(quakes.data.items.length)) : null, quakes.error);
+  if (on.satellites) chip("satellites", t("위성", "Satellites"), satellites.data ? t(`${satellites.data.items.length}개`, String(satellites.data.items.length)) : null, satellites.error);
+  if (showFlights) chip("flights", t("비행기", "Flights"), flights.data ? t(`${flights.data.items.length.toLocaleString(locale)}대`, flights.data.items.length.toLocaleString(locale)) : null, flights.error);
+  if (showConflicts && conflicts)
+    chip("conflicts", t("분쟁", "Conflict"), conflicts.data ? t(`${conflicts.data.countries.length}곳`, `${conflicts.data.countries.length} countries`) : null, conflicts.error);
   return (
     <div
       role="status"
       aria-label={t("레이어 상태", "Layer status")}
-      className="pointer-events-auto max-h-[45dvh] min-h-0 w-full shrink space-y-1.5 overflow-y-auto overscroll-contain rounded-2xl bg-space/80 px-4 py-3 ring-1 ring-white/15 backdrop-blur-md sm:max-w-md"
+      className={`pointer-events-auto min-h-0 w-full shrink space-y-1.5 overflow-y-auto overscroll-contain rounded-2xl bg-space/80 ring-1 ring-white/15 backdrop-blur-md sm:max-h-[45dvh] sm:max-w-md sm:px-4 sm:py-3 ${
+        sheet ? "max-h-[40dvh] px-3.5 py-3" : "max-h-[30dvh] px-3 py-2"
+      }`}
     >
-      {/* 접힌 상태: 레이어마다 핵심 한 줄 + 분쟁 범례. 오류는 접혀 있어도 항상 보인다 */}
-      <div className="flex items-center justify-between gap-3">
+      {/* 휴대폰 요약 막대: 켜진 레이어마다 개수 한 칸 + (분쟁) 나라 색 범례. 오류 줄은 아래에 그대로 보인다 */}
+      {!sheet && (
+        <div className="sm:hidden">
+          <div className="flex items-center gap-2">
+            <ul aria-label={t("켜진 레이어 요약", "Layers on")} className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+              {chips.map((c) => (
+                <li key={c.id} className="flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white">
+                  <LayerGlyph id={c.id} className="h-3.5 w-3.5 shrink-0" style={{ color: LAYER_ACCENT[c.id] }} />
+                  {c.text}
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              aria-expanded={false}
+              onClick={() => setSheet(true)}
+              className="shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold text-sky-300 hover:bg-white/10"
+            >
+              {t("펼치기 ▴", "Expand ▴")}
+            </button>
+          </div>
+          {showConflicts && conflicts?.data && <TierLegend countries={conflicts.data.countries} className="mt-1.5" />}
+        </div>
+      )}
+      {/* 펼친 상태(넓은 화면은 항상): 레이어마다 핵심 한 줄 + 분쟁 범례, '자세히'를 누르면 설명까지. 오류는 접혀 있어도 항상 보인다 */}
+      <div className={`flex items-center justify-between gap-3 ${full}`}>
         <p className="text-[11px] font-bold text-white/70">{t("레이어 정보", "Layer info")}</p>
-        <button
-          type="button"
-          aria-expanded={detail}
-          onClick={toggleDetail}
-          className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-sky-300 hover:bg-white/10"
-        >
-          {detail ? t("간단히 ▴", "Less ▴") : t("자세히 ▾", "More ▾")}
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-expanded={detail}
+            onClick={toggleDetail}
+            className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-sky-300 hover:bg-white/10"
+          >
+            {detail ? t("간단히 ▴", "Less ▴") : t("자세히 ▾", "More ▾")}
+          </button>
+          <button
+            type="button"
+            aria-expanded
+            onClick={() => setSheet(false)}
+            className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-white/75 hover:bg-white/10 sm:hidden"
+          >
+            {t("접기 ▾", "Collapse ▾")}
+          </button>
+        </div>
       </div>
       {on.earthquakes && (
-        <div>
+        <div className={quakes.error || quakes.data?.zoneErrors.length ? "" : full}>
           {quakes.error ? (
             <Line tone="bad" icon="earthquakes">
               {t("지진 자료를 불러오지 못함", "Couldn't load earthquake data")} — {quakes.error}
             </Line>
           ) : quakes.data ? (
             <>
+              <div className={full}>
               <Line icon="earthquakes">
                 {t(
                   `지진 ${quakes.data.items.length}건 · ${quakes.data.feed} · USGS · ${when(quakes.data.generatedAt, lang)} 기준`,
@@ -314,6 +364,7 @@ export function LayerStatus({
                 )}
               </Line>
               )}
+              </div>
               {quakes.data.zoneErrors.length > 0 && (
                 <Line tone="bad">
                   {t(
@@ -330,13 +381,14 @@ export function LayerStatus({
         </div>
       )}
       {on.satellites && (
-        <div>
+        <div className={satellites.error || satellites.data?.errors.length ? "" : full}>
           {satellites.error ? (
             <Line tone="bad" icon="satellites">
               {t("위성 자료를 불러오지 못함", "Couldn't load satellite data")} — {satellites.error}
             </Line>
           ) : satellites.data ? (
             <>
+              <div className={full}>
               <Line icon="satellites">
                 {t(
                   `위성 ${satellites.data.items.length}개 · CelesTrak 궤도 자료(${when(satellites.data.fetchedAt, lang)} 받음) · 위치는 1초마다 계산`,
@@ -351,6 +403,7 @@ export function LayerStatus({
                 )}
               </Line>
               )}
+              </div>
               {satellites.data.errors.length > 0 && (
                 <Line tone="bad">
                   {t("일부 못 받음: ", "Some groups failed: ")}
@@ -364,7 +417,7 @@ export function LayerStatus({
         </div>
       )}
       {showFlights && (
-        <div>
+        <div className={flights.error ? "" : full}>
           {flights.error ? (
             <Line tone="bad" icon="flights">
               {t("비행기 자료를 불러오지 못함", "Couldn't load flight data")} — {flights.error}
@@ -395,13 +448,30 @@ export function LayerStatus({
           )}
         </div>
       )}
-      {showConflicts && conflicts && <ConflictStatus state={conflicts} detail={detail} />}
+      {showConflicts && conflicts && <ConflictStatus state={conflicts} detail={detail} full={full} />}
     </div>
   );
 }
 
+/** 분쟁 나라 색 범례: 단계 구간은 GlobeBrief가 정함, 사망자 추정은 UCDP. 휴대폰 요약 막대에도 같이 보인다 */
+function TierLegend({ countries, className = "" }: { countries: ConflictsResponse["countries"]; className?: string }) {
+  const { t } = useApp();
+  const tiers = [1, 2, 3, 4] as const;
+  const count = (tier: number) => countries.filter((c) => c.tier === tier).length;
+  return (
+    <ul aria-label={t("나라 색 범례", "Country color legend")} className={`flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-white/85 ${className}`}>
+      {tiers.map((tier) => (
+        <li key={tier} className="flex items-center gap-1">
+          <span aria-hidden className="inline-block h-2.5 w-3.5 rounded-sm" style={{ background: TIER_STYLE[tier].swatch }} />
+          {t(...TIER_LABEL[tier])} ({count(tier)})
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** 분쟁·폭력: 기준·자료 시점·범례를 꼭 같이 보여 준다 (분류·사망자는 UCDP, 색 단계 구간만 GlobeBrief) */
-function ConflictStatus({ state, detail }: { state: LayerState<ConflictsResponse>; detail: boolean }) {
+function ConflictStatus({ state, detail, full }: { state: LayerState<ConflictsResponse>; detail: boolean; full: string }) {
   const { t, lang } = useApp();
   const locale = localeOf(lang);
   const d = state.data;
@@ -411,34 +481,33 @@ function ConflictStatus({ state, detail }: { state: LayerState<ConflictsResponse
         {t("분쟁 자료를 불러오지 못함", "Couldn't load conflict data")} — {state.error}
       </Line>
     );
-  if (!d) return <Line tone="muted">{t("분쟁 자료 불러오는 중…", "Loading conflict data…")}</Line>;
+  if (!d)
+    return (
+      <div className={full}>
+        <Line tone="muted">{t("분쟁 자료 불러오는 중…", "Loading conflict data…")}</Line>
+      </div>
+    );
   const deaths = d.events.deaths.toLocaleString(locale);
   const rough = d.events.countryLevel;
-  const tiers = [1, 2, 3, 4] as const;
-  const count = (tier: number) => d.countries.filter((c) => c.tier === tier).length;
+  // 휴대폰 요약 막대: 정상 줄은 숨기고 범례는 막대에 따로, 오류 줄(사건 지점·지도 번호)만 남긴다
+  const hasErr = !!d.events.error || d.unmapped.length > 0;
   return (
-    <div className="space-y-1">
+    <div className={`space-y-1 ${hasErr ? "" : full}`}>
+      <div className={`space-y-1 ${full}`}>
       <Line icon="conflicts">
         {t(
           `${d.year}년 조직적 폭력 사망 25명 이상 나라 ${d.countries.length}곳 · UCDP ${d.version}`,
           `${d.countries.length} countries with 25+ deaths in organized violence in ${d.year} · UCDP ${d.version}`,
         )}
       </Line>
-      {/* 나라 색 범례: 단계 구간은 GlobeBrief가 정함, 사망자 추정은 UCDP */}
-      <ul aria-label={t("나라 색 범례", "Country color legend")} className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-white/85">
-        {tiers.map((tier) => (
-          <li key={tier} className="flex items-center gap-1">
-            <span aria-hidden className="inline-block h-2.5 w-3.5 rounded-sm" style={{ background: TIER_STYLE[tier].swatch }} />
-            {t(...TIER_LABEL[tier])} ({count(tier)})
-          </li>
-        ))}
-      </ul>
+      <TierLegend countries={d.countries} />
+      </div>
       {d.events.error ? (
         <Line tone="bad">
           {t("최근 사건 지점을 불러오지 못함", "Couldn't load recent event sites")} — {d.events.error}
         </Line>
       ) : (
-        <>
+        <div className={`space-y-1 ${full}`}>
           {detail && (
           <Line>
             {d.events.to
@@ -458,9 +527,11 @@ function ConflictStatus({ state, detail }: { state: LayerState<ConflictsResponse
               </li>
             ))}
           </ul>
-        </>
+        </div>
       )}
-      {detail && !d.events.error && rough.count > 0 && (
+      {detail && (
+      <div className={`space-y-1 ${full}`}>
+      {!d.events.error && rough.count > 0 && (
         <Line tone="muted">
           {t(
             `위치가 나라 단위로만 알려진 ${rough.count.toLocaleString(locale)}건(사망 약 ${rough.deaths.toLocaleString(locale)}명)은 점으로 그리지 않음`,
@@ -468,13 +539,13 @@ function ConflictStatus({ state, detail }: { state: LayerState<ConflictsResponse
           )}
         </Line>
       )}
-      {detail && (
       <Line tone="muted">
         {t(
           "분쟁 종류·사망자는 UCDP 분류·추정치를 그대로 표시(나라를 고르지 않음), 색 단계 구간(25·100·1,000·10,000명)만 GlobeBrief가 정함 · 나라에 마우스를 올리거나 누르면 종류별 사망자와 분쟁 이름(UCDP 원문)",
           "Violence types and deaths are UCDP classifications and estimates shown as recorded (we don't pick countries); only the color bands (25 · 100 · 1,000 · 10,000) are set by GlobeBrief · hover or click a country for deaths by type and conflict names (UCDP original)",
         )}
       </Line>
+      </div>
       )}
       {d.unmapped.length > 0 && (
         <Line tone="bad">

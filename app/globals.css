@@ -73,6 +73,17 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* 터치 기기의 입력칸 글자는 16px 이상 (2026-12-02): iPhone(사파리·크롬 모두 WebKit)은 16px보다 작은 입력칸을 누르면
+   화면을 확대하고 그대로 두어, 로그인 뒤 모든 화면의 양옆이 잘려 보였다. 레이어 밖(unlayered)에 두어 text-sm 같은 유틸리티보다 앞선다.
+   PC(마우스)는 그대로. 확대 자체를 막는 maximum-scale은 손가락 확대까지 막을 수 있어 쓰지 않는다 */
+@media (hover: none) and (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 /* In the base layer so utilities such as outline-none can override it. */
 @layer base {
   :focus-visible {
