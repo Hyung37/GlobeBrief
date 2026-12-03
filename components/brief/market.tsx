@@ -96,8 +96,13 @@ export function MarketTile({ q, label, href }: { q: Quote | undefined; label?: s
       <p className="text-[11px] text-muted">
         {t(`${fmtDay(q.latest.date)} 종가`, `Close ${fmtDay(q.latest.date)}`)}
         {q.country === "US" && q.kind !== "fx" ? t(" (미국)", " (US)") : ""}
-        {q.warning ? t(" · 저장된 값", " · saved value") : ""}
       </p>
+      {/* 새로 받지 못해 저장된 값(이전에 받은 실제 시세)을 보여 줄 때: 최신처럼 보이지 않게 따로 한 줄 */}
+      {q.warning && (
+        <p className="text-[11px] font-semibold leading-snug text-warn" title={quoteWarningText(q.warning, lang)}>
+          {t("저장된 값 · 새로 받지 못함", "Saved value · not updated")}
+        </p>
+      )}
     </>
   );
   // 흰 카드 안에 놓이므로 또 하나의 카드(테두리+그림자)가 아니라 연한 칸으로 그린다

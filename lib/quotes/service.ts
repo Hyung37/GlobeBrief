@@ -101,7 +101,51 @@ async function load(def: QuoteDef, days: number): Promise<{ latest: Row & { warn
   return { latest: latest as Row, rows: await history(krxKey(), item, days) };
 }
 
-export async function getQuote(def: QuoteDef, days = 20): Promise<Quote> {
+/** DB(market_bars)에 저장된 일별 종가를 최근 count개까지, 오래된 것 → 최신 순으로. date는 YYYY-MM-DD */
+export type SavedBars = (quoteId: string, count: number) => Promise<{ date: string; close: number }[]>;
+export interface QuoteOptions {
+  /** KRX가 응답하지 않을 때 코스피·코스닥은 저장된 실제 종가를 "저장된 값" 경고와 함께 보여 준다 */
+  saved?: SavedBars;
+}
+/** 매일 DB에 종가를 저장하는 대표 지수 → instruments.id (scripts/refresh-markets.ts) */
+export const SAVED_INSTRUMENTS: Record<string, string> = { KOSPI: "inst-kospi", KOSDAQ: "inst-kosdaq" };
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** 저장된 종가로 만든 시세. 등락은 바로 전 저장일 종가와 비교한다(전날이 없으면 비움). 없으면 null */
+async function savedQuote(def: QuoteDef, days: number, saved: SavedBars, reason: { message: string; hint: string }): Promise<Quote | null> {
+  let rows: { date: string; close: number }[];
+  try {
+    rows = await saved(def.id, days + 1);
+  } catch {
+    return null; // 저장된 값도 못 읽으면 원래 KRX 오류를 그대로 보여 준다
+  }
+  const closes = rows.filter((r) => Number.isFinite(r.close) && r.close > 0).sort((a, b) => a.date.localeCompare(b.date));
+  if (!closes.length) return null;
+  const bars: QuoteBar[] = closes.map((r, i) => {
+    const prev = closes[i - 1]?.close;
+    return {
+      date: r.date.replaceAll("-", ""),
+      close: r.close,
+      change: prev ? round2(r.close - prev) : null,
+      changePct: prev ? round2(((r.close - prev) / prev) * 100) : null,
+      open: null, high: null, low: null, volume: null, value: null,
+    };
+  });
+  const history = bars.slice(-days);
+  const last = history.at(-1)!;
+  return {
+    ...def,
+    name: null,
+    alias: null,
+    latest: { ...last, open: null, high: null, low: null, volume: null, marketCap: null },
+    history,
+    error: null,
+    warning: reason,
+  };
+}
+
+export async function getQuote(def: QuoteDef, days = 20, opts: QuoteOptions = {}): Promise<Quote> {
   if (offline()) return { ...def, name: null, alias: null, latest: null, history: [], error: OFFLINE_ERROR, warning: null };
   try {
     const { latest, rows } = await load(def, days);
@@ -117,16 +161,30 @@ export async function getQuote(def: QuoteDef, days = 20): Promise<Quote> {
       warning: warning ? errInfo(warning) : null,
     };
   } catch (e) {
-    return { ...def, name: null, alias: null, latest: null, history: [], error: errInfo(e), warning: null };
+    const error = errInfo(e);
+    const fallback = opts.saved && SAVED_INSTRUMENTS[def.id] ? await savedQuote(def, days, opts.saved, error) : null;
+    return fallback ?? { ...def, name: null, alias: null, latest: null, history: [], error, warning: null };
   }
 }
 
-/** 대표 지수·환율. KRX는 한 번에 1~2초씩 걸려 차례로 받는다 (호출 한도·서버 부하). */
-/** 호출 수는 서버마다 따로 세므로 여러 서버로 도는 Vercel에서는 보여 주지 않는다 (틀린 숫자를 보여 주지 않게) */
-export async function getOverview(): Promise<{ items: Quote[]; avUsage: { count: number; limit: number } | null }> {
-  const items: Quote[] = [];
-  for (const b of BENCHMARKS) items.push(await getQuote(b));
-  return { items, avUsage: process.env.VERCEL ? null : usageToday() };
+/**
+ * 대표 지수·환율. 코스피·코스닥(KRX)은 서로 다른 API라 같이 받고, 미국 지수·환율(Alpha Vantage)은 호출 한도 때문에 차례로 받는다.
+ * 두 묶음은 동시에 — KRX가 응답하지 않을 때 화면이 그 시간을 두 번 기다리지 않게.
+ * 호출 수는 서버마다 따로 세므로 여러 서버로 도는 Vercel에서는 보여 주지 않는다 (틀린 숫자를 보여 주지 않게)
+ */
+export async function getOverview(opts: QuoteOptions = {}): Promise<{ items: Quote[]; avUsage: { count: number; limit: number } | null }> {
+  const kr = BENCHMARKS.filter((b) => b.country === "KR" && b.kind !== "fx");
+  const rest = BENCHMARKS.filter((b) => !kr.includes(b));
+  const [krQuotes, restQuotes] = await Promise.all([
+    Promise.all(kr.map((b) => getQuote(b, 20, opts))),
+    (async () => {
+      const out: Quote[] = [];
+      for (const b of rest) out.push(await getQuote(b, 20, opts));
+      return out;
+    })(),
+  ]);
+  const byId = new Map([...krQuotes, ...restQuotes].map((q) => [q.id, q]));
+  return { items: BENCHMARKS.map((b) => byId.get(b.id)!), avUsage: process.env.VERCEL ? null : usageToday() };
 }
 
 /** 종목 검색 목록: 한국 전 종목(가장 최근 거래일) + 미국 상장 종목(나스닥 공개 목록) */
