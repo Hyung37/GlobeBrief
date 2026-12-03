@@ -36,6 +36,19 @@ export const marketName = (market: string | undefined, lang: Lang) => (market ==
 export { quoteLabel };
 
 export const fmtDay = (d: string | undefined) => (d ? `${d.slice(4, 6)}/${d.slice(6, 8)}` : "–");
+
+/** 시세를 받는 곳: 한국 지수·종목은 KRX, 미국 시세·환율은 Alpha Vantage (lib/quotes/service.ts) */
+export const quoteSource = (q: Pick<QuoteDef, "country" | "kind">) => (q.country === "KR" && q.kind !== "fx" ? "KRX" : "Alpha Vantage");
+/** 경고 기호 — 글자 모양(U+FE0E)으로 고정해 휴대폰에서 컬러 그림 문자로 바뀌지 않게 */
+const WARN = "⚠︎";
+/** 새로 받지 못해 저장된 값을 보여 줄 때: 어디서 문제가 났는지 먼저 (짧은 칸용) */
+export const staleShort = (q: Pick<QuoteDef, "country" | "kind">, lang: Lang) =>
+  lang === "en" ? `${WARN} ${quoteSource(q)} error — couldn't load` : `${WARN} ${quoteSource(q)} 문제로 불러오지 못함`;
+/** 같은 경우의 한 문장 (넓은 칸·상세 화면용) */
+export const staleSentence = (q: Pick<QuoteDef, "country" | "kind">, date: string | undefined, lang: Lang) =>
+  lang === "en"
+    ? `${WARN} Couldn't load new prices from ${quoteSource(q)}, so the saved close of ${fmtDay(date)} is shown.`
+    : `${WARN} ${quoteSource(q)} 문제로 새 시세를 불러오지 못해, 저장된 ${fmtDay(date)} 종가를 보여 줍니다.`;
 export const fmtDate = (d: string | undefined) => (d ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : "–");
 
 /** 한국 관례: 상승 빨강 ▲, 하락 파랑 ▼ (색만으로 구분하지 않도록 기호도 붙인다) */
@@ -94,13 +107,15 @@ export function MarketTile({ q, label, href }: { q: Quote | undefined; label?: s
       <Change pct={q.latest.changePct} className="text-xs" />
       <Spark values={q.history.map((b) => b.close)} className="mt-1 h-9 w-full" />
       <p className="text-[11px] text-muted">
-        {t(`${fmtDay(q.latest.date)} 종가`, `Close ${fmtDay(q.latest.date)}`)}
+        {q.warning
+          ? t(`저장된 ${fmtDay(q.latest.date)} 종가`, `Saved close ${fmtDay(q.latest.date)}`)
+          : t(`${fmtDay(q.latest.date)} 종가`, `Close ${fmtDay(q.latest.date)}`)}
         {q.country === "US" && q.kind !== "fx" ? t(" (미국)", " (US)") : ""}
       </p>
-      {/* 새로 받지 못해 저장된 값(이전에 받은 실제 시세)을 보여 줄 때: 최신처럼 보이지 않게 따로 한 줄 */}
+      {/* 새로 받지 못해 저장된 값(이전에 받은 실제 시세)을 보여 줄 때: 어디서 문제가 났는지 따로 한 줄 (최신처럼 보이지 않게) */}
       {q.warning && (
         <p className="text-[11px] font-semibold leading-snug text-warn" title={quoteWarningText(q.warning, lang)}>
-          {t("저장된 값 · 새로 받지 못함", "Saved value · not updated")}
+          {staleShort(q, lang)}
         </p>
       )}
     </>

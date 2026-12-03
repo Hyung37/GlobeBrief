@@ -9,7 +9,7 @@ import { Flag } from "../shared/Flag";
 import { Meta } from "../shared/ui";
 import { useOverview } from "./HomeDashboard";
 import { PredictionsPanel } from "./PredictionsPanel";
-import { Change, fmtDate, fmtPrice, quoteErrorText, quoteHint, quoteLabel, quoteWarningText, Spark, StockRow, stockHref } from "./market";
+import { Change, fmtDate, fmtPrice, quoteErrorText, quoteHint, quoteLabel, quoteWarningText, Spark, staleSentence, StockRow, stockHref } from "./market";
 import { SearchBox } from "./Search";
 
 function BigTile({ q }: { q: Quote | undefined }) {
@@ -47,9 +47,14 @@ function BigTile({ q }: { q: Quote | undefined }) {
             items={[
               t(`최근 ${q.history.length}거래일`, `Last ${q.history.length} trading days`),
               q.country === "US" && q.kind !== "fx" ? t("미국 거래일 종가", "US trading-day close") : t("일별 종가", "Daily close"),
-              q.warning && t(`저장된 값 (${q.warning.message})`, `Saved values (${quoteWarningText(q.warning, lang)})`),
             ]}
           />
+          {q.warning && (
+            <p className="mt-2 rounded-lg bg-warn-soft px-2.5 py-1.5 text-xs font-semibold leading-snug text-warn">
+              {staleSentence(q, q.latest.date, lang)}
+              {lang !== "en" && <span className="block font-normal">{quoteWarningText(q.warning, lang)}</span>}
+            </p>
+          )}
         </>
       )}
     </Link>

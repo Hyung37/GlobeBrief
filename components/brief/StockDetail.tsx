@@ -10,7 +10,7 @@ import { quoteLabel, type Quote, type QuoteBar } from "@/lib/quotes/types";
 import { useApp } from "../providers/AppProvider";
 import { Flag } from "../shared/Flag";
 import { Meta } from "../shared/ui";
-import { Change, fmtDate, fmtNum, fmtPrice, marketName, Pending, quoteErrorText, quoteHint, quoteWarningText, stockTitle } from "./market";
+import { Change, fmtDate, fmtNum, fmtPrice, marketName, Pending, quoteErrorText, quoteHint, quoteWarningText, staleSentence, stockTitle } from "./market";
 import { StarButton } from "./Star";
 
 const RANGES = [
@@ -185,7 +185,8 @@ export function StockDetail({ id }: { id: string }) {
           <>
             {q.warning && (
               <p className="mt-4 rounded-xl bg-warn-soft px-3 py-2 text-xs text-warn">
-                {t(`새로 받지 못해 저장된 값을 보여줍니다. ${quoteWarningText(q.warning, lang)}`, "Couldn't fetch new data, so saved values are shown.")}
+                <span className="font-semibold">{staleSentence(q, q.latest.date, lang)}</span>
+                {lang !== "en" && <span className="block">{quoteWarningText(q.warning, lang)}</span>}
               </p>
             )}
             <div className="mt-6 flex items-center justify-between">
