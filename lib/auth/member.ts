@@ -133,7 +133,7 @@ export function wrongPasswordMessage(left: number | null): string {
 /** 관리자가 이 계정의 비밀번호를 재설정할 수 있는지. 자기 계정은 설정 화면에서 바꾼다 */
 export function canAdminResetPassword(actorId: string, target: { id: string; role: Role }): { ok: true } | { ok: false; message: string } {
   if (actorId === target.id) return { ok: false, message: "자기 비밀번호는 설정 화면에서 바꾸세요." };
-  // 다른 관리자 계정을 넘겨받지 못하게 (지우기와 같은 규칙). 관리자 계정이 잠기면 Supabase 대시보드에서 푼다 (RUNBOOK 5-1)
+  // 다른 관리자 계정을 넘겨받지 못하게 (지우기와 같은 규칙). 관리자 계정은 잠기지 않는다(로그인 API, 2026-12-03) — 비밀번호를 잊으면 Supabase 대시보드에서 (RUNBOOK)
   if (target.role === "admin") return { ok: false, message: "관리자 계정의 비밀번호는 재설정할 수 없습니다. 본인이 설정에서 바꾸거나 Supabase 대시보드에서 처리하세요." };
   return { ok: true };
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // 코드 검토(2026-11-29)에서 찾은 로그인 남용 두 가지:
 //  1) 로그인에는 시도 횟수 제한이 없었다 — 아무 아이디로 계속 보내면 Supabase가 우리 서버 IP 전체의 로그인을 막아
@@ -7,8 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 //     시험할 수 있었다. 이제 비밀번호를 확인하기 **전에** DB에서 한 번에(원자적으로) 시도 1번을 쓰고, 3번째를 넘으면 시험하지 않는다.
 
 const USER_ID = "0b9f3c2e-1d4a-4c8e-9f6b-2a7d5e1c3b40";
+const ADMIN_ID = "7c1e2d3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
 const MAX = 3;
 const db = { failures: 0, locked: false, signIns: 0, password: "right123a", outage: false };
+/** 관리자 계정의 app_metadata (예전에 잠긴 기록이 남아 있는 경우를 시험할 때 바꾼다) */
+let adminMeta: Record<string, unknown> = {};
 
 /** reserve_login_attempt / refund_login_attempt 와 같은 규칙 (한 번에 하나씩 처리되는 DB 갱신) */
 const adminClient = {
@@ -59,6 +62,7 @@ vi.mock("@/lib/auth/session-cookie", () => ({ issueSessionMark: async () => {} }
 vi.mock("@/lib/auth/admin-users", () => ({
   findLoginAccount: async (_a: unknown, username: string) => {
     if (username === "broken") throw new Error("profiles lookup failed"); // 계정 조회 자체가 실패
+    if (username === "boss1") return { id: ADMIN_ID, email: "boss1@users.globebrief.invalid", app_metadata: adminMeta };
     return username === "tester1" ? { id: USER_ID, email: "tester1@users.globebrief.invalid", app_metadata: { login_failures: db.failures } } : null;
   },
 }));
@@ -86,9 +90,12 @@ const errorOf = async (r: Response) => ((await r.json()) as { error: { code: str
 
 beforeEach(async () => {
   Object.assign(db, { failures: 0, locked: false, signIns: 0, outage: false });
+  adminMeta = {};
   vi.clearAllMocks();
   vi.resetModules(); // 요청 제한기(메모리)를 테스트마다 새로
+  vi.stubEnv("ADMIN_USER_IDS", ADMIN_ID);
 });
+afterEach(() => vi.unstubAllEnvs());
 
 describe("login attempts are reserved before the password is checked", () => {
   it("8 wrong passwords sent at once: only 3 are actually tried, then the account is locked", async () => {
@@ -183,5 +190,52 @@ describe("login is rate limited", () => {
     const codes: string[] = [];
     for (let i = 0; i < LOGIN_LIMITS.perUsername + 2; i++) codes.push(await codeOf(await POST(login("someone", "whatever1", `198.51.100.${i}`))));
     expect(codes.slice(LOGIN_LIMITS.perUsername)).toEqual(["TOO_MANY_ATTEMPTS", "TOO_MANY_ATTEMPTS"]);
+  });
+});
+
+// 2026-12-03 결정: 관리자 계정(ADMIN_USER_IDS)은 틀려도 잠기지 않고 아이디별 횟수 제한도 받지 않는다.
+// 관리자 아이디만 알면 누구든 3번 틀려 관리자를 잠글 수 있었고, 잠금을 풀어 줄 사람이 관리자뿐이라 Supabase에서 직접 고쳐야 했다.
+// IP별 제한은 남긴다 — 마구 보내는 쪽 IP만 막고, Supabase가 우리 서버 IP 전체를 막는 것(모든 회원 로그인 불가)을 막는다.
+describe("the admin account is never locked out", () => {
+  it("wrong passwords are never counted or locked, and the right one still works", async () => {
+    const { POST } = await import("@/app/api/auth/login/route");
+    for (let i = 0; i < MAX + 3; i++) {
+      const e = await errorOf(await POST(login("boss1", `wrong${i}pass`)));
+      expect(e.code).toBe("WRONG_PASSWORD");
+      expect(e.message).toBe("비밀번호가 틀렸습니다."); // 남은 기회·잠금 안내 없음
+    }
+    expect(adminClient.rpc).not.toHaveBeenCalled();
+    expect(adminClient.auth.admin.updateUserById).not.toHaveBeenCalled();
+    expect(await codeOf(await POST(login("boss1", db.password)))).toBe("OK");
+  });
+
+  it("an old lock record on the admin account does not block the right password", async () => {
+    adminMeta = { login_failures: MAX, locked_at: "2026-12-01T00:00:00.000Z" };
+    const { POST } = await import("@/app/api/auth/login/route");
+    expect(await codeOf(await POST(login("boss1", db.password)))).toBe("OK");
+  });
+
+  it("is not stopped by the per-username limit", async () => {
+    const { POST } = await import("@/app/api/auth/login/route");
+    const { LOGIN_LIMITS } = await import("@/lib/auth/rate-limit");
+    const codes: string[] = [];
+    for (let i = 0; i < LOGIN_LIMITS.perUsername + 2; i++) codes.push(await codeOf(await POST(login("boss1", "wrong1pass", `198.51.100.${i}`))));
+    expect(codes).not.toContain("TOO_MANY_ATTEMPTS");
+    expect(await codeOf(await POST(login("boss1", db.password, "198.51.100.200")))).toBe("OK");
+  });
+
+  it("the per-IP limit still applies (protects Supabase from blocking our server for everyone)", async () => {
+    const { POST } = await import("@/app/api/auth/login/route");
+    const { LOGIN_LIMITS } = await import("@/lib/auth/rate-limit");
+    const codes: string[] = [];
+    for (let i = 0; i < LOGIN_LIMITS.perIp + 1; i++) codes.push(await codeOf(await POST(login("boss1", "wrong1pass", "203.0.113.9"))));
+    expect(codes.at(-1)).toBe("TOO_MANY_ATTEMPTS");
+  });
+
+  it("an ordinary member is still locked on the third wrong password", async () => {
+    const { POST } = await import("@/app/api/auth/login/route");
+    await POST(login("tester1", "wrong1pass"));
+    await POST(login("tester1", "wrong2pass"));
+    expect(await codeOf(await POST(login("tester1", "wrong3pass")))).toBe("ACCOUNT_LOCKED");
   });
 });

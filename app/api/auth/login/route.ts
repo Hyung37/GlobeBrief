@@ -2,7 +2,7 @@ import { ApiError, handler, jsonBody, ok, personalRepoOf } from "@/lib/api/http"
 import { accountOf, assertSameOriginJson, requireLiveMode, userOf } from "@/lib/auth/server";
 import { loginEmail, validateLogin } from "@/lib/auth/rules";
 import { findLoginAccount } from "@/lib/auth/admin-users";
-import { LOGIN_MAX_FAILURES, loginLockOf, withLoginFailure, withLoginReset, wrongPasswordMessage } from "@/lib/auth/member";
+import { LOGIN_MAX_FAILURES, loginLockOf, parseAdminIds, roleOf, withLoginFailure, withLoginReset, wrongPasswordMessage } from "@/lib/auth/member";
 import { ADMIN_EMAIL } from "@/lib/legal/policy";
 import { clientIp, createRateLimiter, LOGIN_LIMITS } from "@/lib/auth/rate-limit";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -29,6 +29,7 @@ const tooMany = (sec: number) =>
  * 비밀번호가 맞아도 관리자 승인 전이면 세션을 지우고 403 PENDING_APPROVAL (2026-11-18 회원제).
  * 잠금(2026-11-26): 비밀번호를 3번 틀리면 잠기고(app_metadata, 모든 서버 공통), 잠긴 계정은 비밀번호를 확인하지도 않는다.
  * 관리자가 비밀번호를 재설정하면 풀린다(/api/admin/users/[id] reset_password). 성공하면 틀린 기록을 지운다.
+ * 관리자 계정(ADMIN_USER_IDS)은 잠기지 않고 틀린 횟수·아이디별 제한도 없다(2026-12-03). IP별 제한만 받는다.
  * 로그인 유지(2026-11-27): { remember: true }면 30일, 아니면 12시간 안 쓰면 로그아웃(관리자는 늘 8시간) — lib/auth/session-mark.ts
  */
 export const POST = handler(async (req: Request) => {
@@ -46,19 +47,23 @@ export const POST = handler(async (req: Request) => {
     throw new ApiError(400, "INVALID_INPUT", v.message);
   }
   const name = perUsername.hit(v.value.username);
-  if (!name.ok) throw tooMany(name.retryAfterSec);
   const admin = createSupabaseAdminClient();
   // undefined = 조회 실패(있는지 모름), null = 없는 아이디
   const target = await findLoginAccount(admin, v.value.username).catch((e: unknown) => {
     console.error("[login] find account", e instanceof Error ? e.message : e);
     return undefined;
   });
-  if (target && loginLockOf(target.app_metadata).locked) throw locked();
+  // 관리자 계정(서버 환경 변수 ADMIN_USER_IDS — 사용자가 못 바꿈)은 잠금·틀린 횟수·아이디별 제한을 받지 않는다 (2026-12-03).
+  // 관리자 아이디만 알면 누구든 3번 틀려 관리자를 잠글 수 있었고, 잠금을 풀 사람이 관리자뿐이었다.
+  // IP별 제한(위)은 그대로 — 마구 보내는 IP만 막고, Supabase가 우리 서버 IP 전체를 막는 것을 막는다. 남는 방어선은 관리자 비밀번호 강도.
+  const isAdmin = !!target && roleOf(target.id, parseAdminIds(process.env.ADMIN_USER_IDS)) === "admin";
+  if (!name.ok && !isAdmin) throw tooMany(name.retryAfterSec);
+  if (target && !isAdmin && loginLockOf(target.app_metadata).locked) throw locked();
 
   // 비밀번호를 확인하기 전에 DB에서 시도 1번을 원자적으로 쓴다 (동시에 여러 번 보내 잠금을 피하지 못하게).
   // 함수가 없으면(마이그레이션 적용 전) 예전 방식으로 — 그때는 잠금 확인이 위 한 번뿐이다.
   let reserved: number | null = null;
-  if (target) {
+  if (target && !isAdmin) {
     const r = await admin.rpc("reserve_login_attempt", { p_user: target.id, p_max: LOGIN_MAX_FAILURES });
     if (r.error) console.error("[login] reserve attempt", r.error.message);
     else if (typeof r.data === "number") {
@@ -83,6 +88,11 @@ export const POST = handler(async (req: Request) => {
     if (error.status !== 400) throw wrong;
     if (target === null) throw unknownUsername();
     if (target === undefined) throw wrong;
+    if (isAdmin) {
+      // 세지 않는 대신 기록은 남긴다 (누가 관리자 계정을 노리는지 서버 로그에서 볼 수 있게)
+      console.warn("[login] admin wrong password", { ip: clientIp(req) });
+      throw wrongPassword(null);
+    }
     if (reserved !== null) {
       if (reserved >= LOGIN_MAX_FAILURES) throw locked();
       throw wrongPassword(LOGIN_MAX_FAILURES - reserved);
